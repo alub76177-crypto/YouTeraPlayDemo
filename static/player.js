@@ -292,6 +292,18 @@ function playEngine(url, kind, token) {
                                 "Playback failed: " + data.details + " | HTTP: " + httpCode,
                                 true
                             );
+const badUrl = data.frag?.url;
+if (badUrl) {
+  fetch(badUrl, { cache: "no-store" })
+    .then(async (r) => {
+      if (r.ok) return r.body?.cancel();
+      const why = (await r.text()).slice(0, 250);
+      if (token === session) setStatus(`Playback failed: ${r.status} | ${why}`, true);
+    })
+    .catch(() => {
+      if (token === session) setStatus("Playback failed: Worker se jawab nahi mila (limit/block/network)", true);
+    });
+}
 
                             if (!done) {
                                 fail(new Error("HLS error: " + data.details));
