@@ -193,7 +193,7 @@ async function reservePlay(req, surl = "") {
   const ent = await getUserEntitlementsById(id.userId);
   if (ent.unlimitedPlays) return { ok: true, state: premiumState(ent) };
 
-  const cleanSurl = String(surl || "").trim().slice(0, 120);
+  const cleanSurl = String(surl || "").trim().slice(0, 160);
   const key = id.keys[0];
 
   // Same-video replay dedupe (window ke andar last_surl match -> no charge).
@@ -274,7 +274,7 @@ async function reservePlay(req, surl = "") {
  * surl se match karta hai (concurrent flows safe rehte hain).
  */
 async function releasePlay(req, surl = "") {
-  const cleanSurl = String(surl || "").trim().slice(0, 120);
+  const cleanSurl = String(surl || "").trim().slice(0, 160);
   if (!cleanSurl) return;
   await ensureQuotaTable();
   const id = getIdentity(req);
