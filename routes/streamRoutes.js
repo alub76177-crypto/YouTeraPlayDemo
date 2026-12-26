@@ -74,7 +74,7 @@ async function handleCreateInner(req, res, ctx) {
   // ---- ATOMIC quota reserve (resolve se pehle) ----
   // Race-proof: parallel /create calls ab quota check pass karke unlimited
   // plays nahi le sakte — increment ek hi guarded statement mein hota hai.
-  const rsv = await reservePlay(req, surl);
+  const rsv = await reservePlay(req, cacheKey); // folder ki har file alag play
   if (!rsv.ok) {
     const quota = rsv.state;
     if (ads.config.enabled) {
@@ -107,6 +107,7 @@ async function handleCreateInner(req, res, ctx) {
     }
   } else if (rsv.state.charged) {
     ctx.reserved = true; // resolve fail hua to wrapper releasePlay() karega
+    ctx.playKey = cacheKey;
   }
 
   // Block hua video "1" hata kar/laga kar dusre link se bhi na chale
@@ -400,7 +401,7 @@ async function handleCreateInner(req, res, ctx) {
 
 // Wrapper: ad_pass refund + quota release (agar resolve fail ho gaya)
 async function handleCreate(req, res) {
-  const ctx = { passId: null, reserved: false, surl: "", unlock: null };
+  const ctx = { passId: null, reserved: false, playKey: "", surl: "", unlock: null };
   try {
     await handleCreateInner(req, res, ctx);
   } catch (e) {
@@ -409,8 +410,8 @@ async function handleCreate(req, res) {
   } finally {
     if (ctx.unlock) ctx.unlock();
     if (res.statusCode >= 400) {
-      if (ctx.reserved && ctx.surl) {
-        await releasePlay(req, ctx.surl).catch(() => {});
+      if (ctx.reserved && ctx.playKey) {
+        await releasePlay(req, ctx.playKey).catch(() => {});
       }
       if (ctx.passId) {
         await ads.refundPass(ctx.passId).catch(() => {});
