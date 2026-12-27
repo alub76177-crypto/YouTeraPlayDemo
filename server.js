@@ -53,7 +53,7 @@ app.post("/api/auth/signup", rateLimit({ windowMs: 60 * 60_000, max: 10, message
 app.use("/create", rateLimit({ windowMs: 60_000, max: 20 }));
 app.use("/files", rateLimit({ windowMs: 60_000, max: 5 }));
 app.use("/api/report", rateLimit({ windowMs: 60_000, max: 5 }));
-app.use("/api/admin", rateLimit({ windowMs: 60_000, max: 30 }));
+app.use("/api/admin", rateLimit({ windowMs: 60_000, max: 120 }));
 app.use("/download", rateLimit({ windowMs: 60_000, max: 20 }));
 app.use("/fast_stream", rateLimit({ windowMs: 60_000, max: 240 })); // playlist scrape/hammer protection
 app.use("/api/quota", rateLimit({ windowMs: 60_000, max: 60 }));
