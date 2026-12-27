@@ -1,0 +1,121 @@
+const express = require("express");
+const { pool } = require("../db/pool");
+const { logLine, clientIp, surlOf, validShareUrl } = require("../utils/helpers");
+const { rateLimit } = require("../middleware/security");
+const { adminConfig, createAdminSession, requireAdmin } = require("../middleware/adminAuth");
+const { lookupVideo } = require("../services/videoAccess");
+
+const router = express.Router();
+
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  max: 5,
+  message: "Bahut zyada admin login attempts. Thodi der baad try karein."
+});
+
+router.post("/api/admin/login", loginLimiter, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  if (!adminConfig()) return res.status(503).json({ ok: false, error: "Admin login configured nahi hai" });
+
+  const username = String(req.body?.username || "").trim();
+  const password = String(req.body?.password || "");
+  const session =
+    username && password && password.length <= 200 ? await createAdminSession(username, password) : null;
+
+  if (!session) {
+    logLine(`ADMIN LOGIN FAILED ip=${clientIp(req)}`);
+    return res.status(401).json({ ok: false, error: "Invalid admin credentials" });
+  }
+  logLine(`ADMIN LOGIN ip=${clientIp(req)}`);
+  res.json({ ok: true, ...session });
+});
+
+// ---- Is line ke NEECHE ke saare /api/admin routes login ke bina nahi chalte ----
+router.use("/api/admin", requireAdmin);
+
+router.get("/api/admin/me", (req, res) => {
+  res.json({ ok: true, username: req.admin.username });
+});
+
+router.post("/api/admin/logout", async (req, res) => {
+  await pool.query("DELETE FROM admin_sessions WHERE token_hash = $1", [req.admin.tokenHash]);
+  res.json({ ok: true });
+});
+
+router.get("/api/admin/reports", async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT r.surl, t.title, t.is_hidden, t.is_blocked, COUNT(*)::INT AS reports, MAX(r.reason) AS reason
+     FROM reports r LEFT JOIN thumbnails t ON t.surl = r.surl
+     GROUP BY r.surl, t.title, t.is_hidden, t.is_blocked ORDER BY reports DESC LIMIT 200`
+  );
+  res.json({ ok: true, reports: rows });
+});
+
+// "1abc" aur "abc" ek hi video hai, isliye dono par ek saath action
+const aliasKey = (surl) => surl.replace(/^1/, "");
+
+// Input: surl, public_id (yt_...) ya poora TeraBox share link
+async function resolveSurl(input) {
+  let id = String(input || "").trim();
+  if (/^https?:\/\//i.test(id)) id = (validShareUrl(id) && surlOf(id)) || "";
+  if (!/^[A-Za-z0-9_-]{4,120}$/.test(id)) {
+    return { status: 400, error: "Valid surl, public_id ya TeraBox link chahiye" };
+  }
+  const video = await lookupVideo(id);
+  if (video) return { surl: video.surl };
+  if (id.startsWith("yt_")) return { status: 404, error: "Video not found" };
+  return { surl: id };
+}
+
+async function setFlags(surl, hidden, blocked) {
+  const { rowCount } = await pool.query(
+    "UPDATE thumbnails SET is_hidden = $2, is_blocked = $3 WHERE regexp_replace(surl, '^1', '') = $1",
+    [aliasKey(surl), hidden, blocked]
+  );
+  return rowCount;
+}
+
+// body: { "surl": "...", "type": "normal" | "full" }
+router.post("/api/admin/block", async (req, res) => {
+  const type = req.body?.type;
+  if (type !== "normal" && type !== "full") {
+    return res.status(400).json({ ok: false, error: 'type "normal" ya "full" hona chahiye' });
+  }
+  const target = await resolveSurl(req.body?.surl);
+  if (target.error) return res.status(target.status).json({ ok: false, error: target.error });
+
+  const hidden = type === "normal";
+  const blocked = type === "full";
+  if (!(await setFlags(target.surl, hidden, blocked))) {
+    // Jo video abhi site par aaya hi nahi, use pehle se block kar sakte hain
+    await pool.query(
+      `INSERT INTO thumbnails (surl, share_url, title, is_hidden, is_blocked, is_public)
+       VALUES ($1, '', 'blocked', $2, $3, FALSE)
+       ON CONFLICT (surl) DO UPDATE SET is_hidden = $2, is_blocked = $3`,
+      [target.surl, hidden, blocked]
+    );
+  }
+  // Full block: cached stream + download link turant hatao
+  if (blocked) {
+    await pool.query(
+      "DELETE FROM videos WHERE regexp_replace(split_part(surl, '#', 1), '^1', '') = $1",
+      [aliasKey(target.surl)]
+    );
+  }
+  logLine(`ADMIN ${req.admin.username} block=${type} surl=${target.surl}`);
+  res.json({ ok: true, surl: target.surl, status: type });
+});
+
+// body: { "surl": "..." }  — normal ya full, dono block hat jaate hain
+router.post("/api/admin/unblock", async (req, res) => {
+  const target = await resolveSurl(req.body?.surl);
+  if (target.error) return res.status(target.status).json({ ok: false, error: target.error });
+
+  if (!(await setFlags(target.surl, false, false))) {
+    return res.status(404).json({ ok: false, error: "Video not found" });
+  }
+  logLine(`ADMIN ${req.admin.username} unblock surl=${target.surl}`);
+  res.json({ ok: true, surl: target.surl, status: "active" });
+});
+
+module.exports = router;
