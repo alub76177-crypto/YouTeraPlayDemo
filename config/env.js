@@ -29,11 +29,114 @@ const STREAM_ACCESS_TTL = Math.min(Math.max(Number(process.env.STREAM_ACCESS_TTL
 const TRUST_PROXY_HEADERS = String(process.env.TRUST_PROXY_HEADERS || "true").toLowerCase() !== "false";
 
 // ---- SIGN_SECRET: ab zaroori hai, weak/default value par server start nahi hoga ----
+// AUD-01 fix: pehle sirf 3-value weak-list + length check tha, isliye .env.example ka
+// 42-char placeholder (GENERATE_A_32_PLUS_CHAR_RANDOM_SECRET_HERE) length pass kar ke
+// publicly-known secret ke saath server chala deta tha. Ab 4 validation layers hain:
+//   1. Known placeholder/default deny-list (case-insensitive exact match)
+//   2. Placeholder-pattern check (random hex/base64 secret in patterns kabhi contain nahi karta)
+//   3. Minimum length
+//   4. Low-entropy checks: ek hi char ka repeat, chhote unit ki periodic repetition,
+//      sequential run, kam character variety
+// Error messages mein secret ki actual value KABHI print nahi hoti (sirf reject reason).
 const SIGN_SECRET = (process.env.SIGN_SECRET || "").trim();
-const WEAK_SECRETS = ["", "your_sign_secret_here", "youteraplay_secret_key_2026"];
-if (WEAK_SECRETS.includes(SIGN_SECRET) || SIGN_SECRET.length < 32) {
+
+const SIGN_SECRET_MIN_LENGTH = 32;
+// Public repo / example files / boilerplate mein milne wale known values (lowercase compare).
+const SIGN_SECRET_DENYLIST = new Set([
+  "",
+  "your_sign_secret_here",
+  "youteraplay_secret_key_2026",
+  "generate_a_32_plus_char_random_secret_here", // .env.example ka placeholder
+  "youteraplay_sign_secret",
+  "youteraplay_secret",
+  "sign_secret",
+  "change_me",
+  "changeme",
+  "change-me",
+  "replace_me",
+  "replaceme",
+  "replace-me",
+  "placeholder",
+  "please_change_me",
+  "set_a_random_secret_here",
+  "secret",
+  "supersecret",
+  "super_secret",
+  "mysecret",
+  "my_secret",
+  "test_secret",
+  "dev_secret",
+  "default_secret",
+  "example_secret",
+  "dummy_secret",
+  "sample_secret",
+  "password",
+  "123456",
+  "12345678",
+  "12345678901234567890",
+  "abcdefgh"
+]);
+
+// Placeholder-jaise substrings (lowercase compare). Hex (0-9a-f) aur base64 (A-Za-z0-9+/=)
+// generated secret mein underscore nahi hota, isliye "_" wale patterns kisi legit generated
+// secret par match nahi kar sakte.
+const SIGN_SECRET_PLACEHOLDER_PATTERNS = [
+  "change_me",
+  "changeme",
+  "replace_me",
+  "replaceme",
+  "generate_a_",
+  "generate_me",
+  "generate_your",
+  "placeholder",
+  "your_sign_secret",
+  "your_secret",
+  "your_random_secret",
+  "_here",
+  "example_secret",
+  "dummy_secret",
+  "sample_secret"
+];
+
+// "" return kare to secret theek hai, warna reject reason (bina value print kiye)
+function signSecretRejectReason(v) {
+  if (!v) return "set hi nahi hai (missing/empty)";
+  if (/[\u0000-\u001f\u007f]/.test(v)) return "isme control characters hain";
+  const lower = v.toLowerCase();
+  if (SIGN_SECRET_DENYLIST.has(lower)) {
+    return "ye ek known default/placeholder value hai (public example/boilerplate)";
+  }
+  for (const pat of SIGN_SECRET_PLACEHOLDER_PATTERNS) {
+    if (lower.includes(pat)) {
+      return `ye placeholder value jaisa lag raha hai (matched pattern: "${pat}")`;
+    }
+  }
+  if (v.length < SIGN_SECRET_MIN_LENGTH) {
+    return `ye bahut chhota hai (${v.length} chars) — kam se kam ${SIGN_SECRET_MIN_LENGTH} character ka random secret chahiye`;
+  }
+  if (/^(.)\1+$/.test(v)) return "ye poora ek hi character ki repetition hai";
+  // Chhote unit (<=16 chars) ki >=3 baar repetition, e.g. "0123456789abcdef" x 6
+  const maxUnit = Math.min(16, Math.floor(v.length / 3));
+  for (let unit = 1; unit <= maxUnit; unit++) {
+    if (v.length % unit === 0 && v === v.slice(0, unit).repeat(v.length / unit)) {
+      return `ye ${unit}-char pattern ki repetition hai, random nahi`;
+    }
+  }
+  // Lamba sequential run, e.g. "0123456789abcdef..."
+  let run = 1;
+  for (let i = 1; i < v.length; i++) {
+    run = v.charCodeAt(i) === v.charCodeAt(i - 1) + 1 ? run + 1 : 1;
+    if (run >= 16) return "isme sequential characters ka lamba run hai, random nahi";
+  }
+  if (new Set(v).size < 8) return "isme character variety bahut kam hai (weak secret)";
+  return "";
+}
+
+const SIGN_SECRET_PROBLEM = signSecretRejectReason(SIGN_SECRET);
+if (SIGN_SECRET_PROBLEM) {
   throw new Error(
-    "SIGN_SECRET missing/weak hai. .env mein kam se kam 32 character ka random secret set karein.\n" +
+    `SIGN_SECRET invalid: ${SIGN_SECRET_PROBLEM}.\n` +
+      ".env mein kam se kam 32 character ka RANDOM secret set karein (placeholder/default/weak value allowed nahi).\n" +
       "Generate karne ke liye: node -e \"console.log(require('crypto').randomBytes(48).toString('hex'))\"\n" +
       "Dhyan rahe: yahi secret Cloudflare Worker mein bhi set hona chahiye."
   );
