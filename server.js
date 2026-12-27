@@ -13,6 +13,7 @@ const { logLine } = require("./utils/helpers");
 const { securityHeaders, corsMiddleware, rateLimit } = require("./middleware/security");
 const { sessionGuard } = require("./middleware/session");
 const moderationRoutes = require("./routes/moderationRoutes");
+const adminRoutes = require("./routes/adminRoutes");
 
 const pageRoutes = require("./routes/pages");
 const catalogRoutes = require("./routes/catalogRoutes");
@@ -64,6 +65,7 @@ app.use(sessionGuard);
 
 // Mount Modular Routes
 app.use("/", moderationRoutes);
+app.use("/", adminRoutes);
 app.use("/", pageRoutes);
 app.use("/", catalogRoutes);
 app.use("/", authRoutes);
@@ -94,6 +96,7 @@ setInterval(async () => {
     }
     await pool.query("DELETE FROM ad_sessions WHERE created_at < NOW() - INTERVAL '2 days'");
     await pool.query("DELETE FROM user_sessions WHERE expires_at <= NOW()");
+    await pool.query("DELETE FROM admin_sessions WHERE expires_at <= NOW()");
     await cleanupPlayQuotas(); // purane quota rows purge (DB bloat fix)
   } catch (e) {
     logLine(`Cleanup error: ${e.message}`);
