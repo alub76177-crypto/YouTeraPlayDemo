@@ -6,7 +6,7 @@ const { clientIp } = require("../utils/helpers");
 // Client ko asli surl ki jagah public_id ("yt_...") milta hai. Yahan wapas asli surl banta hai.
 async function lookupVideo(id) {
   const { rows } = await pool.query(
-    "SELECT surl, share_url, public_id, is_blocked FROM thumbnails WHERE surl = $1 OR public_id = $1 LIMIT 1",
+    "SELECT surl, share_url, public_id, is_hidden, is_blocked FROM thumbnails WHERE surl = $1 OR public_id = $1 LIMIT 1",
     [String(id || "")]
   );
   return rows[0] || null;
