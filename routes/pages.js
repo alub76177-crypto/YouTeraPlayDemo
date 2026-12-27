@@ -27,6 +27,11 @@ router.get(["/history", "/history/"], (req, res) => {
   res.sendFile(path.join(staticDir, "history.html"));
 });
 
+router.get(["/admin", "/admin/"], (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.sendFile(path.join(staticDir, "admin.html"));
+});
+
 router.get("/privacy", (req, res) => {
   res.sendFile(path.join(staticDir, "privacy.html"));
 });
