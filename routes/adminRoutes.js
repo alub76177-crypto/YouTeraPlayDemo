@@ -42,6 +42,40 @@ router.post("/api/admin/logout", async (req, res) => {
   res.json({ ok: true });
 });
 
+const STATUS_SQL = {
+  all: "TRUE",
+  active: "NOT is_hidden AND NOT is_blocked",
+  normal: "is_hidden AND NOT is_blocked",
+  full: "is_blocked"
+};
+
+// Dashboard list: ?status=all|active|normal|full&q=&offset=
+router.get("/api/admin/videos", async (req, res) => {
+  const status = String(req.query.status || "all");
+  const filter = Object.hasOwn(STATUS_SQL, status) ? STATUS_SQL[status] : STATUS_SQL.all;
+  let q = String(req.query.q || "").trim().slice(0, 300);
+  if (/^https?:\/\//i.test(q)) q = surlOf(q) || q;
+  const offset = Math.min(Math.max(parseInt(req.query.offset, 10) || 0, 0), 100000);
+
+  const { rows } = await pool.query(
+    `SELECT surl, title, thumbnail_url, size_mb, views,
+            CASE WHEN is_blocked THEN 'full' WHEN is_hidden THEN 'normal' ELSE 'active' END AS status
+     FROM thumbnails
+     WHERE ${filter} AND ($1 = '' OR title ILIKE $2 OR surl ILIKE $2 OR public_id = $1
+           OR regexp_replace(surl, '^1', '') = $3)
+     ORDER BY created_at DESC, id DESC LIMIT 31 OFFSET $4`,
+    [q, `%${q.replace(/[\\%_]/g, "\\$&")}%`, q.replace(/^1/, ""), offset]
+  );
+  const counts = await pool.query(
+    `SELECT COUNT(*)::INT AS "all",
+            COUNT(*) FILTER (WHERE ${STATUS_SQL.active})::INT AS active,
+            COUNT(*) FILTER (WHERE ${STATUS_SQL.normal})::INT AS normal,
+            COUNT(*) FILTER (WHERE ${STATUS_SQL.full})::INT AS "full"
+     FROM thumbnails`
+  );
+  res.json({ ok: true, videos: rows.slice(0, 30), has_more: rows.length > 30, counts: counts.rows[0] });
+});
+
 router.get("/api/admin/reports", async (req, res) => {
   const { rows } = await pool.query(
     `SELECT r.surl, t.title, t.is_hidden, t.is_blocked, COUNT(*)::INT AS reports, MAX(r.reason) AS reason
@@ -106,7 +140,7 @@ router.post("/api/admin/block", async (req, res) => {
   res.json({ ok: true, surl: target.surl, status: type });
 });
 
-// body: { "surl": "..." }  — normal ya full, dono block hat jaate hain
+// body: { "surl": "..." }  鈥� normal ya full, dono block hat jaate hain
 router.post("/api/admin/unblock", async (req, res) => {
   const target = await resolveSurl(req.body?.surl);
   if (target.error) return res.status(target.status).json({ ok: false, error: target.error });
