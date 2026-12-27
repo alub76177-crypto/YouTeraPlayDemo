@@ -133,6 +133,12 @@ async function initDb() {
     ALTER TABLE thumbnails ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT TRUE;
     ALTER TABLE thumbnails ALTER COLUMN is_public SET DEFAULT FALSE;
     ALTER TABLE thumbnails ADD COLUMN IF NOT EXISTS is_blocked BOOLEAN NOT NULL DEFAULT FALSE;
+    -- is_blocked = full block, is_hidden = normal block
+    ALTER TABLE thumbnails ADD COLUMN IF NOT EXISTS is_hidden BOOLEAN NOT NULL DEFAULT FALSE;
+    CREATE TABLE IF NOT EXISTS admin_sessions (
+      token_hash TEXT PRIMARY KEY,
+      expires_at TIMESTAMPTZ NOT NULL
+    );
     ALTER TABLE thumbnails ADD COLUMN IF NOT EXISTS public_id TEXT;
     ALTER TABLE thumbnails ALTER COLUMN public_id
       SET DEFAULT ('yt_' || substr(md5(random()::text || clock_timestamp()::text), 1, 24));
