@@ -165,6 +165,14 @@ async function initDb() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       PRIMARY KEY (surl, ip)
     );
+
+    -- Report ab login user ke naam se: ek user ek video par ek hi report
+    ALTER TABLE reports ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE CASCADE;
+    ALTER TABLE reports DROP CONSTRAINT IF EXISTS reports_pkey;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_surl_user ON reports (surl, user_id);
+    ALTER TABLE users
+      ADD COLUMN IF NOT EXISTS last_report_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS ban_reason TEXT;
   `);
 
   // Pehle se save password wale links: private karo, password mitao, cache hatao
