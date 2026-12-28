@@ -70,7 +70,9 @@ router.get("/api/admin/videos", async (req, res) => {
     `SELECT COUNT(*)::INT AS "all",
             COUNT(*) FILTER (WHERE ${STATUS_SQL.active})::INT AS active,
             COUNT(*) FILTER (WHERE ${STATUS_SQL.normal})::INT AS normal,
-            COUNT(*) FILTER (WHERE ${STATUS_SQL.full})::INT AS "full"
+            COUNT(*) FILTER (WHERE ${STATUS_SQL.full})::INT AS "full",
+            (SELECT COUNT(*)::INT FROM users) AS users,
+            (SELECT COUNT(DISTINCT surl)::INT FROM reports) AS reports
      FROM thumbnails`
   );
   res.json({ ok: true, videos: rows.slice(0, 30), has_more: rows.length > 30, counts: counts.rows[0] });
@@ -140,7 +142,7 @@ router.post("/api/admin/block", async (req, res) => {
   res.json({ ok: true, surl: target.surl, status: type });
 });
 
-// body: { "surl": "..." }  鈥� normal ya full, dono block hat jaate hain
+// body: { "surl": "..." }  閳ワ拷 normal ya full, dono block hat jaate hain
 router.post("/api/admin/unblock", async (req, res) => {
   const target = await resolveSurl(req.body?.surl);
   if (target.error) return res.status(target.status).json({ ok: false, error: target.error });
@@ -150,6 +152,65 @@ router.post("/api/admin/unblock", async (req, res) => {
   }
   logLine(`ADMIN ${req.admin.username} unblock surl=${target.surl}`);
   res.json({ ok: true, surl: target.surl, status: "active" });
+});
+
+// ---- Users ----
+const USER_SQL = {
+  all: "TRUE",
+  permanent: "banned_permanent",
+  temporary: "NOT banned_permanent AND banned_until > NOW()"
+};
+
+router.get("/api/admin/users", async (req, res) => {
+  const f = String(req.query.filter || "all");
+  const filter = Object.hasOwn(USER_SQL, f) ? USER_SQL[f] : USER_SQL.all;
+  const q = String(req.query.q || "").trim().slice(0, 254);
+  const offset = Math.min(Math.max(parseInt(req.query.offset, 10) || 0, 0), 1000000);
+  const { rows } = await pool.query(
+    `SELECT id, username, email, banned_permanent AS permanent,
+            CASE WHEN banned_until > NOW() THEN banned_until END AS until
+     FROM users WHERE ${filter} AND ($1 = '' OR username ILIKE $2 OR email ILIKE $2)
+     ORDER BY id DESC LIMIT 31 OFFSET $3`,
+    [q, `%${q.replace(/[\\%_]/g, "\\$&")}%`, offset]
+  );
+  const counts = await pool.query(
+    `SELECT COUNT(*) FILTER (WHERE ${USER_SQL.permanent})::INT AS permanent,
+            COUNT(*) FILTER (WHERE ${USER_SQL.temporary})::INT AS temporary FROM users`
+  );
+  res.json({ ok: true, users: rows.slice(0, 30), has_more: rows.length > 30, counts: counts.rows[0] });
+});
+
+// body: { id, type: "permanent" | "temporary", hours: 12|24|36|48 }
+router.post("/api/admin/users/ban", async (req, res) => {
+  const id = Number(req.body?.id);
+  const type = req.body?.type;
+  const hours = Number(req.body?.hours);
+  const permanent = type === "permanent";
+  if (!Number.isInteger(id) || id < 1 || (!permanent && !(type === "temporary" && [12, 24, 36, 48].includes(hours)))) {
+    return res.status(400).json({ ok: false, error: "Galat input" });
+  }
+  // Permanent ban ko temporary ban se overwrite nahi kar sakte
+  const { rowCount } = await pool.query(
+    `UPDATE users SET banned_permanent = $2,
+       banned_until = CASE WHEN $2 THEN NULL ELSE NOW() + ($3 || ' hours')::INTERVAL END
+     WHERE id = $1 AND ($2 OR NOT banned_permanent)`,
+    [id, permanent, String(permanent ? 0 : hours)]
+  );
+  if (!rowCount) return res.status(404).json({ ok: false, error: "User nahi mila ya pehle se permanent ban hai" });
+  await pool.query("DELETE FROM user_sessions WHERE user_id = $1", [id]);
+  logLine(`ADMIN ${req.admin.username} ban=${type} hours=${permanent ? "-" : hours} user_id=${id}`);
+  res.json({ ok: true });
+});
+
+router.post("/api/admin/users/unban", async (req, res) => {
+  const id = Number(req.body?.id);
+  if (!Number.isInteger(id) || id < 1) return res.status(400).json({ ok: false, error: "Galat input" });
+  const { rowCount } = await pool.query(
+    "UPDATE users SET banned_permanent = FALSE, banned_until = NULL WHERE id = $1", [id]
+  );
+  if (!rowCount) return res.status(404).json({ ok: false, error: "User nahi mila" });
+  logLine(`ADMIN ${req.admin.username} unban user_id=${id}`);
+  res.json({ ok: true });
 });
 
 module.exports = router;
