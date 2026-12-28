@@ -1,0 +1,218 @@
+#ytpReportModal {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(4px);
+  z-index: 99999;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+#ytpReportModal.open {
+  display: flex;
+}
+
+/* ===== Dark Theme (Default) ===== */
+.ytp-report-card {
+  background: #14141d;
+  color: #f4f4f5;
+  padding: 20px;
+  border-radius: 14px;
+  width: 100%;
+  max-width: 380px;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.55);
+}
+.ytp-report-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.ytp-report-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #ffffff;
+}
+#ytpReportClose {
+  background: none;
+  border: 0;
+  color: #a1a1aa;
+  font-size: 22px;
+  cursor: pointer;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+#ytpReportClose:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+#ytpReportTitle {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: #a1a1aa;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ytp-report-reasons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.ytp-report-reasons label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 14px;
+  color: #e4e4e7;
+  padding: 6px 8px;
+  border-radius: 8px;
+  transition: background 0.15s;
+}
+.ytp-report-reasons label:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.ytp-report-reasons input[type="radio"] {
+  accent-color: #7c3aed;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+#ytpReportDetails {
+  width: 100%;
+  padding: 10px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  background: #1e1e2a;
+  color: #f4f4f5;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-sizing: border-box;
+  font-family: inherit;
+  font-size: 13px;
+  resize: vertical;
+  outline: none;
+}
+#ytpReportDetails:focus {
+  border-color: #7c3aed;
+}
+#ytpReportDetails::placeholder {
+  color: #71717a;
+}
+#ytpReportMsg {
+  font-size: 12px;
+  color: #fbbf24;
+  margin-bottom: 10px;
+  min-height: 16px;
+}
+.ytp-report-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.ytp-report-btns {
+  display: flex;
+  gap: 8px;
+}
+#ytpReportCopy {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: transparent;
+  color: #d4d4d8;
+  cursor: pointer;
+  font-size: 12px;
+}
+#ytpReportCopy:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+#ytpReportCancel {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 0;
+  background: #272736;
+  color: #e4e4e7;
+  cursor: pointer;
+  font-size: 13px;
+}
+#ytpReportCancel:hover {
+  background: #333346;
+}
+#ytpReportSubmit {
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 0;
+  background: #ef4444;
+  color: #ffffff;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+#ytpReportSubmit:hover {
+  background: #dc2626;
+}
+#ytpReportSubmit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ===== Light Theme (body.light-theme) ===== */
+body.light-theme #ytpReportModal {
+  background: rgba(15, 23, 42, 0.45);
+}
+body.light-theme .ytp-report-card {
+  background: #ffffff;
+  color: #18181b;
+  border: 1px solid #e4e4e7;
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.18);
+}
+body.light-theme .ytp-report-head h3 {
+  color: #18181b;
+}
+body.light-theme #ytpReportClose {
+  color: #71717a;
+}
+body.light-theme #ytpReportClose:hover {
+  color: #18181b;
+  background: #f4f4f5;
+}
+body.light-theme #ytpReportTitle {
+  color: #52525b;
+}
+body.light-theme .ytp-report-reasons label {
+  color: #27272a;
+}
+body.light-theme .ytp-report-reasons label:hover {
+  background: #f4f4f5;
+}
+body.light-theme #ytpReportDetails {
+  background: #f4f4f5;
+  color: #18181b;
+  border: 1px solid #d4d4d8;
+}
+body.light-theme #ytpReportDetails::placeholder {
+  color: #71717a;
+}
+body.light-theme #ytpReportCopy {
+  border: 1px solid #d4d4d8;
+  color: #3f3f46;
+}
+body.light-theme #ytpReportCopy:hover {
+  background: #f4f4f5;
+}
+body.light-theme #ytpReportCancel {
+  background: #e4e4e7;
+  color: #18181b;
+}
+body.light-theme #ytpReportCancel:hover {
+  background: #d4d4d8;
+}

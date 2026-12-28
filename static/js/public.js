@@ -295,15 +295,11 @@
 
         const report = el("button", "action", "Report");
         report.type = "button";
-        report.addEventListener("click", async () => {
-            if (!confirm("Is video ko report karein?")) return;
-            report.disabled = true;
-            try {
-                const r = await fetch("/api/report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ surl: v.surl }) });
-                if (r.ok) { report.textContent = "Reported"; return; }
-            } catch (_) {}
-            report.disabled = false;
-            report.textContent = "Try again";
+        report.addEventListener("click", () => {
+            window.openReportModal(v.surl, cleanTitle(v.title), () => {
+                report.disabled = true;
+                report.textContent = "Reported";
+            });
         });
 
         $("actions").replaceChildren(save, share, report);
