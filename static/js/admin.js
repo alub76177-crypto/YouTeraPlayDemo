@@ -17,6 +17,9 @@
     seq++;
     sessionStorage.removeItem(KEY);
     $("dash").hidden = true;
+    $("usersPage").hidden = true;
+    $("userList").replaceChildren();
+    $("banDialog").close();
     $("login").hidden = false;
     $("list").replaceChildren();
     $("loginError").textContent = message;
@@ -38,8 +41,7 @@
       const me = await api("me");
       $("who").textContent = me.username;
       $("login").hidden = true;
-      $("dash").hidden = false;
-      load();
+      route();
     } catch (e) {
       showLogin(e.message);
     }
@@ -104,7 +106,7 @@
       $("more").hidden = reports || !data.has_more;
       $("msg").textContent = $("list").children.length ? "" : reports ? "Koi report nahi hai." : "Koi video nahi mila.";
       if (data.counts) {
-        for (const b of $("stats").children) b.querySelector("b").textContent = data.counts[b.dataset.status];
+        for (const b of $("stats").children) b.querySelector("b").textContent = data.counts[b.dataset.status || b.id];
       }
       // Link jo abhi site par nahi aaya, use pehle se block karne ka option
       if (!reports && !cards.length && !more && status === "all" && /^https?:\/\//i.test(q)) {
@@ -148,7 +150,7 @@
   }
   $("stats").onclick = (e) => {
     const b = e.target.closest("button");
-    if (b) setView(b.dataset.status, false);
+    if (b && b.dataset.status) setView(b.dataset.status, false);
   };
   $("reports").onclick = () => setView("all", $("reports").getAttribute("aria-pressed") !== "true");
   $("search").oninput = () => {
@@ -156,6 +158,103 @@
     timer = setTimeout(() => setView(status, false), 400);
   };
   $("more").onclick = () => load(true);
+
+  // ---- Users page (#users) ----
+  let filter = "all", uOffset = 0, uSeq = 0, uTimer, banId;
+
+  function route() {
+    if (!token) return;
+    const users = location.hash === "#users";
+    $("dash").hidden = users;
+    $("usersPage").hidden = !users;
+    $("banDialog").close();
+    if (users) loadUsers();
+    else load();
+  }
+
+  async function userAction(action, body, done) {
+    try {
+      await api("users/" + action, body);
+      await loadUsers();
+      $("umsg").textContent = done;
+    } catch (e) {
+      $("umsg").textContent = e.message;
+    }
+  }
+
+  function userCard(u) {
+    const card = el("article", "item user");
+    const state = u.permanent ? "full" : u.until ? "normal" : "active";
+    const label = u.permanent ? "Permanent ban" : u.until
+      ? "Ban hai " + new Date(u.until).toLocaleString("en-IN") + " tak" : "Active";
+    const box = el("div", "actions");
+    const add = (text, cls, fn) => {
+      const b = el("button", cls, text);
+      b.onclick = fn;
+      box.append(b);
+    };
+    if (!u.permanent) {
+      add("Permanent ban", "danger", () => {
+        if (confirm(u.username + " ko permanent ban karein?")) {
+          userAction("ban", { id: u.id, type: "permanent" }, "Permanent ban ho gaya");
+        }
+      });
+    }
+    if (state === "active") {
+      add("Temporary ban", "", () => {
+        banId = u.id;
+        $("banTitle").textContent = u.username + " ko kitni der ke liye ban karein?";
+        $("banDialog").showModal();
+      });
+    } else {
+      add("Unban", "primary", () => userAction("unban", { id: u.id }, "Unban ho gaya"));
+    }
+    card.append(el("h3", "", u.username), el("p", "meta", u.email), el("span", "badge " + state, label), box);
+    return card;
+  }
+
+  async function loadUsers(more) {
+    const mine = ++uSeq;
+    if (!more) uOffset = 0;
+    $("umsg").textContent = "Loading...";
+    try {
+      const q = $("userSearch").value.trim();
+      const data = await api("users?" + new URLSearchParams({ filter, q, offset: uOffset }));
+      if (mine !== uSeq) return;
+      const cards = data.users.map(userCard);
+      if (more) $("userList").append(...cards);
+      else $("userList").replaceChildren(...cards);
+      uOffset += cards.length;
+      $("userMore").hidden = !data.has_more;
+      $("umsg").textContent = $("userList").children.length ? "" : "Koi user nahi mila.";
+      for (const b of $("banStats").children) b.querySelector("b").textContent = data.counts[b.dataset.filter];
+    } catch (e) {
+      if (mine === uSeq) $("umsg").textContent = e.message;
+    }
+  }
+
+  $("users").onclick = () => { location.hash = "users"; };
+  $("back").onclick = () => { location.hash = ""; };
+  window.addEventListener("hashchange", route);
+  $("banStats").onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    filter = filter === b.dataset.filter ? "all" : b.dataset.filter; // dobara tap = sab users
+    for (const x of $("banStats").children) x.classList.toggle("on", x.dataset.filter === filter);
+    loadUsers();
+  };
+  $("userSearch").oninput = () => {
+    clearTimeout(uTimer);
+    uTimer = setTimeout(() => loadUsers(), 400);
+  };
+  $("userMore").onclick = () => loadUsers(true);
+  $("banCancel").onclick = () => $("banDialog").close();
+  $("hours").onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    $("banDialog").close();
+    userAction("ban", { id: banId, type: "temporary", hours: Number(b.value) }, b.value + " hr ke liye ban ho gaya");
+  };
 
   if (token) showDash();
   else showLogin();
