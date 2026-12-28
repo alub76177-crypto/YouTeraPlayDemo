@@ -30,3 +30,7 @@ small,.meta{color:var(--muted)}
 dialog{width:min(320px,90vw);background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:18px;padding:18px}
 dialog::backdrop{background:rgba(0,0,0,.7)}dialog>button{width:100%}
 .hours{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
+.reporters{grid-column:1/-1;display:grid;gap:6px;max-height:220px;overflow:auto}
+.reporters p{margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:12px;overflow-wrap:anywhere;white-space:pre-line}
+textarea{width:100%;margin-top:12px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;resize:vertical}
+#banPermanent{margin:14px 0 8px}
