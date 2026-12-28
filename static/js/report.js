@@ -76,11 +76,10 @@
       const text = `To: ${info.email}\n${mailBody()}`;
       try {
         await navigator.clipboard.writeText(text);
-        setMsg("Details copy ho gayi. Email bhejne ke baad confirm karein.", "#4ade80");
+        setMsg("Details copy ho gayi hain!", "#4ade80");
       } catch (_) {
         prompt("Copy report details:", text);
       }
-      awaitConfirm();
     };
 
     document.getElementById("ytpReportSubmit").onclick = handleSubmit;
@@ -111,17 +110,11 @@
       `Video Link: ${location.origin}/public?v=${encodeURIComponent(activeTarget.surl)}`;
   }
 
-  // Step 2: ab button "Maine email bhej diya" ban jaata hai
-  function awaitConfirm() {
-    const btn = document.getElementById("ytpReportSubmit");
-    btn.textContent = "Maine email bhej diya";
-    btn.onclick = confirmSent;
-  }
-
-  // Step 1: email app kholo (await nahi, warna popup block hota hai)
+  // Ek hi click: report save + email app open (await nahi, warna popup block hota hai)
   function handleSubmit() {
     if (!info) return;
     const { reason } = readForm();
+    saveReport();
     const subject = encodeURIComponent(`Video Report: ${reason} (${activeTarget.surl}) - User ${info.user_id}`);
     const body = encodeURIComponent(mailBody());
     if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) {
@@ -129,11 +122,9 @@
     } else {
       window.open(`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(info.email)}&su=${subject}&body=${body}`, "_blank", "noopener,noreferrer");
     }
-    setMsg("Email send karne ke baad neeche confirm karein. Bina confirm report submit nahi hogi.");
-    awaitConfirm();
   }
 
-  async function confirmSent() {
+  async function saveReport() {
     const btn = document.getElementById("ytpReportSubmit");
     const { reason, details } = readForm();
     const target = activeTarget;
@@ -141,6 +132,7 @@
     try {
       const r = await fetch("/api/report", {
         method: "POST",
+        keepalive: true, // email app khulne par bhi request poori ho
         headers: { "Content-Type": "application/json", ...authHeaders() },
         body: JSON.stringify({ surl: target.surl, reason: details ? `${reason} - ${details}` : reason })
       });
@@ -188,9 +180,7 @@
     setMsg("");
     info = null;
     const btn = document.getElementById("ytpReportSubmit");
-    btn.textContent = "Email Report";
     btn.disabled = true;
-    btn.onclick = handleSubmit;
     document.getElementById("ytpReportModal").classList.add("open");
     checkAllowed(activeTarget);
   };
