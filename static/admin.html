@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Admin - YouTeraPlay</title>
+<link rel="stylesheet" href="/static/css/admin.css">
+</head>
+<body>
+<main id="login" class="login" hidden>
+  <form id="loginForm" class="card">
+    <div class="lock"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
+    <h1>Admin Access</h1>
+    <input id="username" placeholder="Username" aria-label="Username" autocomplete="username" required>
+    <input id="password" type="password" placeholder="Password" aria-label="Password" autocomplete="current-password" maxlength="200" required>
+    <button class="primary" id="loginBtn">Login</button>
+    <p id="loginError" class="error" role="alert"></p>
+  </form>
+</main>
+<div id="dash" class="dash" hidden>
+  <header><div><h2>Admin dashboard</h2><small id="who"></small></div><button id="logout">Logout</button></header>
+  <nav id="stats" class="stats">
+    <button data-status="all" class="on"><b>0</b>All videos</button>
+    <button data-status="active"><b>0</b>Active</button>
+    <button data-status="normal"><b>0</b>Normal block</button>
+    <button data-status="full"><b>0</b>Full block</button>
+    <button id="users"><b>0</b>Users</button>
+    <button id="reports" aria-pressed="false"><b>0</b>Reports</button>
+  </nav>
+  <div class="bar">
+    <input id="search" type="search" placeholder="Title, surl ya TeraBox link" aria-label="Search videos">
+  </div>
+  <p id="msg" class="msg" role="status"></p>
+  <section id="list" class="list"></section>
+  <button id="more" hidden>Load more</button>
+</div>
+<div id="usersPage" class="dash" hidden>
+  <header><h2>Users</h2><button id="back">Back</button></header>
+  <nav id="banStats" class="stats">
+    <button data-filter="permanent"><b>0</b>Permanent ban</button>
+    <button data-filter="temporary"><b>0</b>Temporary ban</button>
+  </nav>
+  <div class="bar"><input id="userSearch" type="search" placeholder="Username ya email" aria-label="Search users"></div>
+  <p id="umsg" class="msg" role="status"></p>
+  <section id="userList" class="list"></section>
+  <button id="userMore" hidden>Load more</button>
+</div>
+<dialog id="banDialog" aria-labelledby="banTitle">
+  <h3 id="banTitle"></h3>
+  <textarea id="banReason" rows="3" maxlength="300" placeholder="Ban kyu kiya? (user ko login par dikhega)" aria-label="Ban reason"></textarea>
+  <div id="hours" class="hours">
+    <button value="12">12 hr</button><button value="24">24 hr</button>
+    <button value="36">36 hr</button><button value="48">48 hr</button>
+  </div>
+  <button id="banPermanent" class="danger">Permanent ban karein</button>
+  <button id="banCancel">Cancel</button>
+</dialog>
+<script src="/static/js/admin.js"></script>
+</body>
+</html>
