@@ -127,7 +127,7 @@ router.post("/api/auth/login", loginAccountLimiter, async (req, res) => {
 
   try {
     const found = await pool.query(
-      "SELECT id, username, email, password_hash, premium_plan, premium_until FROM users WHERE email = $1",
+      "SELECT id, username, email, password_hash, premium_plan, premium_until, banned_permanent, banned_until FROM users WHERE email = $1",
       [email]
     );
     if (!found.rows.length) {
@@ -137,6 +137,12 @@ router.post("/api/auth/login", loginAccountLimiter, async (req, res) => {
     const row = found.rows[0];
     if (!(await verifyPassword(password, row.password_hash))) {
       return res.status(401).json({ ok: false, error: "Invalid login credentials" });
+    }
+
+    if (row.banned_permanent || new Date(row.banned_until || 0).getTime() > Date.now()) {
+      const until = row.banned_permanent ? "" :
+        ` until ${new Date(row.banned_until).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} IST`;
+      return res.status(403).json({ ok: false, code: "BANNED", error: `Your account is banned${until}.` });
     }
 
     const isPrem = row.premium_until && new Date(row.premium_until).getTime() > Date.now();
