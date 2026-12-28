@@ -154,6 +154,9 @@ async function initDb() {
       ADD COLUMN IF NOT EXISTS thumb TEXT;
 
     ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at TIMESTAMPTZ;
+    ALTER TABLE users
+      ADD COLUMN IF NOT EXISTS banned_permanent BOOLEAN NOT NULL DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS banned_until TIMESTAMPTZ;
 
     CREATE TABLE IF NOT EXISTS reports (
       surl TEXT NOT NULL,
