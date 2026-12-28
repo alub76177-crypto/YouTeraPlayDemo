@@ -554,7 +554,13 @@
         const canPlay = quota.canPlay;
         quota.canPlay = async () => {
             const ok = await canPlay();
-            if (!ok && current && typeof showError === "function") showError("Play limit reached. Log in for more plays, or try again after the reset.");
+            if (!ok && current && typeof showError === "function") {
+                let isLoggedIn = false;
+                try { isLoggedIn = Boolean(localStorage.getItem("ytp_auth_token")); } catch (_) {}
+                showError(isLoggedIn
+                    ? "Play limit reached. Please try again after the reset."
+                    : "Play limit reached. Log in for more plays, or try again after the reset.");
+            }
             return ok;
         };
     });

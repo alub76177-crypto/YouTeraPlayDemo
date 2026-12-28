@@ -36,7 +36,7 @@ function escapeHtml(str) {
 function getLoginMarkup() {
   if (/^https?:\/\/(?!localhost\b|127\.0\.0\.1\b|0\.0\.0\.0\b)/i.test(SITE_URL)) {
     return {
-      inline_keyboard: [[{ text: "ðŸš€ Login to YouTeraPlay", url: SITE_URL }]]
+      inline_keyboard: [[{ text: "🚀 Login to YouTeraPlay", url: SITE_URL }]]
     };
   }
   return undefined;
@@ -144,11 +144,11 @@ async function scheduleAutoDelete(chatId, messageId, delayMs = CREDENTIALS_AUTO_
 async function sendTemporaryCredentials(chatId, { heading, username, email, password }) {
   const sent = await sendMessage(
     chatId,
-    `ðŸ”‘ <b>${escapeHtml(heading)}</b>\n\n` +
-      `ðŸ‘¤ <b>Username:</b> <code>${escapeHtml(username)}</code>\n` +
-      `ðŸ“§ <b>Gmail:</b> <code>${escapeHtml(email)}</code>\n` +
-      `ðŸ” <b>Password:</b> <code>${escapeHtml(password)}</code>\n\n` +
-      `â³ <i>Save these details now â€” this message will auto-delete in ${CREDENTIALS_AUTO_DELETE_SECONDS} seconds for your security.</i>`
+    `🔑 <b>${escapeHtml(heading)}</b>\n\n` +
+      `👤 <b>Username:</b> <code>${escapeHtml(username)}</code>\n` +
+      `📧 <b>Gmail:</b> <code>${escapeHtml(email)}</code>\n` +
+      `🔐 <b>Password:</b> <code>${escapeHtml(password)}</code>\n\n` +
+      `⏳ <i>Save these details now — this message will auto-delete in ${CREDENTIALS_AUTO_DELETE_SECONDS} seconds for your security.</i>`
   );
   if (sent && sent.ok && sent.result && sent.result.message_id) {
     await scheduleAutoDelete(chatId, sent.result.message_id);
@@ -183,8 +183,8 @@ async function handleResetTokenSubmission(chatId, tgId, resetToken) {
   if (tokRes.rows.length === 0) {
     return sendMessage(
       chatId,
-      `âŒ <b>Invalid Reset Token</b>\n\n` +
-        `This token was not found. Please request a fresh token from the <b>Login â†’ Forgot Password</b> option on the website.`
+      `❌ <b>Invalid Reset Token</b>\n\n` +
+        `This token was not found. Please request a fresh token from the <b>Login → Forgot Password</b> option on the website.`
     );
   }
 
@@ -192,7 +192,7 @@ async function handleResetTokenSubmission(chatId, tgId, resetToken) {
   if (!tokRow.user_id || !tokRow.telegram_id) {
     return sendMessage(
       chatId,
-      `âŒ <b>Invalid Reset Token</b>\n\n` +
+      `❌ <b>Invalid Reset Token</b>\n\n` +
         `This token is not linked to an active Telegram account. Please generate a new token from the website.`
     );
   }
@@ -201,7 +201,7 @@ async function handleResetTokenSubmission(chatId, tgId, resetToken) {
   if (tokRow.used_at || isExpired) {
     return sendMessage(
       chatId,
-      `â³ <b>Token Expired or Already Used</b>\n\n` +
+      `⏳ <b>Token Expired or Already Used</b>\n\n` +
         `Reset tokens are valid for <b>15 minutes</b> and can only be used once. Please generate a new token on the website.`
     );
   }
@@ -210,7 +210,7 @@ async function handleResetTokenSubmission(chatId, tgId, resetToken) {
   if (String(tokRow.telegram_id) !== String(tgId)) {
     return sendMessage(
       chatId,
-      `ðŸš« <b>Unauthorized Token</b>\n\n` +
+      `🚫 <b>Unauthorized Token</b>\n\n` +
         `This reset token belongs to a different Telegram account. Please open this bot from the Telegram account linked to that Gmail.`
     );
   }
@@ -218,7 +218,7 @@ async function handleResetTokenSubmission(chatId, tgId, resetToken) {
   if (tokRow.used_by_tg_id && String(tokRow.used_by_tg_id) !== String(tgId)) {
     return sendMessage(
       chatId,
-      `ðŸš« <b>Token Unavailable</b>\n\n` +
+      `🚫 <b>Token Unavailable</b>\n\n` +
         `This reset token is already linked to another session. Please generate a new token on the website.`
     );
   }
@@ -244,16 +244,16 @@ async function handleResetTokenSubmission(chatId, tgId, resetToken) {
 
   return sendMessage(
     chatId,
-    `âœ… <b>Reset Token Verified!</b>\n\n` +
-      `ðŸ‘¤ <b>Username:</b> ${escapeHtml(tokRow.username)}\n` +
-      `ðŸ“§ <b>Current Gmail:</b> <code>${escapeHtml(tokRow.current_email)}</code>\n\n` +
+    `✅ <b>Reset Token Verified!</b>\n\n` +
+      `👤 <b>Username:</b> ${escapeHtml(tokRow.username)}\n` +
+      `📧 <b>Current Gmail:</b> <code>${escapeHtml(tokRow.current_email)}</code>\n\n` +
       `Choose what you would like to update:`,
     {
       reply_markup: {
         inline_keyboard: [
-          [{ text: "ðŸ“§ Change Email & Password", callback_data: "reset_both" }],
-          [{ text: "ðŸ” Change Password Only", callback_data: "reset_pass" }],
-          [{ text: "âŒ Cancel", callback_data: "reset_cancel" }]
+          [{ text: "📧 Change Email & Password", callback_data: "reset_both" }],
+          [{ text: "🔐 Change Password Only", callback_data: "reset_pass" }],
+          [{ text: "❌ Cancel", callback_data: "reset_cancel" }]
         ]
       }
     }
@@ -273,7 +273,7 @@ async function handleCallbackQuery(cb) {
   if (!state || state.flow !== "reset" || String(state.tgId) !== String(tgId)) {
     return sendMessage(
       chatId,
-      `â³ <b>Reset Session Expired</b>\n\n` +
+      `⏳ <b>Reset Session Expired</b>\n\n` +
         `Please paste your valid 32-character token again or generate a new one from the Login page.`
     );
   }
@@ -289,7 +289,7 @@ async function handleCallbackQuery(cb) {
     userSteps.delete(chatId);
     return sendMessage(
       chatId,
-      `â³ <b>Token Expired</b>\n\n` +
+      `⏳ <b>Token Expired</b>\n\n` +
         `Your 15-minute reset token has expired. Please generate a new token from the website.`
     );
   }
@@ -298,7 +298,7 @@ async function handleCallbackQuery(cb) {
 
   if (action === "reset_cancel") {
     userSteps.delete(chatId);
-    return sendMessage(chatId, "âŒ <b>Account Recovery Cancelled.</b>");
+    return sendMessage(chatId, "❌ <b>Account Recovery Cancelled.</b>");
   }
 
   if (action === "reset_pass") {
@@ -306,9 +306,9 @@ async function handleCallbackQuery(cb) {
     state.step = "reset_new_password";
     return sendMessage(
       chatId,
-      `ðŸ” <b>Change Password</b>\n\n` +
+      `🔐 <b>Change Password</b>\n\n` +
         `Send your new password (minimum <b>8 characters</b>).\n\n` +
-        `ðŸ›¡ï¸ <i>Your password message will be deleted immediately after you send it.</i>`
+        `🛡️ <i>Your password message will be deleted immediately after you send it.</i>`
     );
   }
 
@@ -317,7 +317,7 @@ async function handleCallbackQuery(cb) {
     state.step = "reset_new_email";
     return sendMessage(
       chatId,
-      `ðŸ“§ <b>Step 1 of 2 â€” New Gmail Address</b>\n\n` +
+      `📧 <b>Step 1 of 2 — New Gmail Address</b>\n\n` +
         `Send the new <code>@gmail.com</code> address you want to link to your account:`
     );
   }
@@ -336,7 +336,7 @@ async function handleMessage(msg) {
 
   if (!text) {
     if (getActiveState(chatId)) {
-      return sendMessage(chatId, "âš ï¸ Please send a plain text message to continue.");
+      return sendMessage(chatId, "⚠️ Please send a plain text message to continue.");
     }
     return;
   }
@@ -346,12 +346,12 @@ async function handleMessage(msg) {
       if (userSteps.delete(chatId)) {
         return sendMessage(
           chatId,
-          "âŒ <b>Action Cancelled</b>\n\nSend /start to sign up, or paste a 32-character reset token to recover your account."
+          "❌ <b>Action Cancelled</b>\n\nSend /start to sign up, or paste a 32-character reset token to recover your account."
         );
       }
       return sendMessage(
         chatId,
-        "â„¹ï¸ Nothing is active right now. Send /start to sign up or paste a reset token."
+        "ℹ️ Nothing is active right now. Send /start to sign up or paste a reset token."
       );
     }
 
@@ -371,13 +371,13 @@ async function handleMessage(msg) {
       if (existing.rows.length > 0) {
         const user = existing.rows[0];
         const replyMarkup = getLoginMarkup();
-        const linkLine = replyMarkup ? "" : `\nðŸ”— ${escapeHtml(SITE_URL)}`;
+        const linkLine = replyMarkup ? "" : `\n🔗 ${escapeHtml(SITE_URL)}`;
 
         return sendMessage(
           chatId,
-          `ðŸ‘‹ <b>Welcome back, ${escapeHtml(user.username)}!</b>\n\n` +
-            `âœ… Your YouTeraPlay account is already active.\n` +
-            `ðŸ“§ Gmail: <code>${escapeHtml(user.email)}</code>\n\n` +
+          `👋 <b>Welcome back, ${escapeHtml(user.username)}!</b>\n\n` +
+            `✅ Your YouTeraPlay account is already active.\n` +
+            `📧 Gmail: <code>${escapeHtml(user.email)}</code>\n\n` +
             `Log in on the website with your Gmail & password. Forgot your password? Tap <b>Forgot Password</b> on the Login page and paste your 32-character token here.${linkLine}`,
           replyMarkup ? { reply_markup: replyMarkup } : {}
         );
@@ -392,10 +392,10 @@ async function handleMessage(msg) {
 
       return sendMessage(
         chatId,
-        `ðŸŽ¬ <b>Welcome to YouTeraPlay!</b>\n` +
+        `🎬 <b>Welcome to YouTeraPlay!</b>\n` +
           `<i>Let's create your account in under 30 seconds.</i>\n\n` +
-          `ðŸ‘¤ <b>Step 1 of 3 â€” Choose a Username</b>\n` +
-          `Send the username you'd like to use (2â€“50 characters).\n\n` +
+          `👤 <b>Step 1 of 3 — Choose a Username</b>\n` +
+          `Send the username you'd like to use (2–50 characters).\n\n` +
           `<i>Send /cancel anytime to stop.</i>`
       );
     }
@@ -403,7 +403,7 @@ async function handleMessage(msg) {
     if (text.startsWith("/")) {
       return sendMessage(
         chatId,
-        "â„¹ï¸ Send /start to create an account, /cancel to stop, or paste a 32-character reset token."
+        "ℹ️ Send /start to create an account, /cancel to stop, or paste a 32-character reset token."
       );
     }
 
@@ -418,7 +418,7 @@ async function handleMessage(msg) {
     if (!state) {
       return sendMessage(
         chatId,
-        "ðŸ‘‹ Send /start to create your <b>YouTeraPlay</b> account, or paste a <b>32-character reset token</b> to recover your account."
+        "👋 Send /start to create your <b>YouTeraPlay</b> account, or paste a <b>32-character reset token</b> to recover your account."
       );
     }
 
@@ -430,7 +430,7 @@ async function handleMessage(msg) {
         if (text.length < 2 || text.length > 50) {
           return sendMessage(
             chatId,
-            `âš ï¸ <b>Invalid Username</b>\n\n` +
+            `⚠️ <b>Invalid Username</b>\n\n` +
               `Your username must be between <b>2 and 50 characters</b>. Please try again:`
           );
         }
@@ -439,8 +439,8 @@ async function handleMessage(msg) {
         state.step = "email";
         return sendMessage(
           chatId,
-          `âœ¨ Nice to meet you, <b>${escapeHtml(state.username)}</b>!\n\n` +
-            `ðŸ“§ <b>Step 2 of 3 â€” Enter Your Gmail</b>\n` +
+          `✨ Nice to meet you, <b>${escapeHtml(state.username)}</b>!\n\n` +
+            `📧 <b>Step 2 of 3 — Enter Your Gmail</b>\n` +
             `Please send a valid <code>@gmail.com</code> address:`
         );
       }
@@ -450,7 +450,7 @@ async function handleMessage(msg) {
         if (!GMAIL_REGEX.test(email) || email.length > 254) {
           return sendMessage(
             chatId,
-            `âš ï¸ <b>Invalid Gmail Address</b>\n\n` +
+            `⚠️ <b>Invalid Gmail Address</b>\n\n` +
               `Please enter a valid address ending with <code>@gmail.com</code> (e.g. <code>yourname@gmail.com</code>):`
           );
         }
@@ -462,7 +462,7 @@ async function handleMessage(msg) {
         if (check.rows.length > 0) {
           return sendMessage(
             chatId,
-            `ðŸš« <b>Gmail Already Registered</b>\n\n` +
+            `🚫 <b>Gmail Already Registered</b>\n\n` +
               `<code>${escapeHtml(email)}</code> is already in use.\n` +
               `Please send a different Gmail address:`
           );
@@ -472,10 +472,10 @@ async function handleMessage(msg) {
         state.step = "password";
         return sendMessage(
           chatId,
-          `âœ… Gmail looks good!\n\n` +
-            `ðŸ” <b>Step 3 of 3 â€” Set a Password</b>\n` +
+          `✅ Gmail looks good!\n\n` +
+            `🔐 <b>Step 3 of 3 — Set a Password</b>\n` +
             `Send a strong password (minimum <b>8 characters</b>).\n\n` +
-            `ðŸ›¡ï¸ <i>Your message will be deleted right away, and your full credentials will appear once for ${CREDENTIALS_AUTO_DELETE_SECONDS} seconds before auto-deleting.</i>`
+            `🛡️ <i>Your message will be deleted right away, and your full credentials will appear once for ${CREDENTIALS_AUTO_DELETE_SECONDS} seconds before auto-deleting.</i>`
         );
       }
 
@@ -485,7 +485,7 @@ async function handleMessage(msg) {
         if (!rawText.trim() || rawText.length < 8 || rawText.length > 200) {
           return sendMessage(
             chatId,
-            `âš ï¸ <b>Password Too Short</b>\n\n` +
+            `⚠️ <b>Password Too Short</b>\n\n` +
               `Your password must be at least <b>8 characters</b> long. Please send a new password:`
           );
         }
@@ -504,24 +504,24 @@ async function handleMessage(msg) {
 
         if (inserted.rowCount === 0) {
           const replyMarkup = getLoginMarkup();
-          const linkLine = replyMarkup ? "" : `\nðŸ”— ${escapeHtml(SITE_URL)}`;
+          const linkLine = replyMarkup ? "" : `\n🔗 ${escapeHtml(SITE_URL)}`;
           return sendMessage(
             chatId,
-            `â„¹ï¸ <b>Account Already Exists</b>\n\n` +
+            `ℹ️ <b>Account Already Exists</b>\n\n` +
               `This Gmail or Telegram account is already registered. You can log in directly.${linkLine}`,
             replyMarkup ? { reply_markup: replyMarkup } : {}
           );
         }
 
         const replyMarkup = getLoginMarkup();
-        const linkLine = replyMarkup ? "" : `\nðŸ”— ${escapeHtml(SITE_URL)}`;
+        const linkLine = replyMarkup ? "" : `\n🔗 ${escapeHtml(SITE_URL)}`;
 
         logLine(`TG BOT SIGNUP: id=${inserted.rows[0].id} tgId=${state.tgId}`);
 
         await sendMessage(
           chatId,
-          `ðŸŽ‰ <b>Account Created Successfully!</b>\n\n` +
-            `ðŸ¿ You're all set â€” log in now and enjoy streaming on <b>YouTeraPlay</b>!${linkLine}`,
+          `🎉 <b>Account Created Successfully!</b>\n\n` +
+            `🍿 You're all set — log in now and enjoy streaming on <b>YouTeraPlay</b>!${linkLine}`,
           replyMarkup ? { reply_markup: replyMarkup } : {}
         );
 
@@ -540,7 +540,7 @@ async function handleMessage(msg) {
       if (state.step === "choose") {
         return sendMessage(
           chatId,
-          "ðŸ‘† Please tap one of the buttons above (<b>Change Email & Password</b> or <b>Change Password Only</b>), or send /cancel."
+          "👆 Please tap one of the buttons above (<b>Change Email & Password</b> or <b>Change Password Only</b>), or send /cancel."
         );
       }
 
@@ -549,7 +549,7 @@ async function handleMessage(msg) {
         if (!GMAIL_REGEX.test(newEmail) || newEmail.length > 254) {
           return sendMessage(
             chatId,
-            `âš ï¸ <b>Invalid Gmail Address</b>\n\n` +
+            `⚠️ <b>Invalid Gmail Address</b>\n\n` +
               `Please enter a valid <code>@gmail.com</code> address:`
           );
         }
@@ -561,7 +561,7 @@ async function handleMessage(msg) {
         if (dup.rows.length > 0) {
           return sendMessage(
             chatId,
-            `ðŸš« <b>Gmail Already Registered</b>\n\n` +
+            `🚫 <b>Gmail Already Registered</b>\n\n` +
               `<code>${escapeHtml(newEmail)}</code> is already linked to another account. Please send a different Gmail:`
           );
         }
@@ -570,10 +570,10 @@ async function handleMessage(msg) {
         state.step = "reset_new_password";
         return sendMessage(
           chatId,
-          `âœ… New Gmail set to <code>${escapeHtml(newEmail)}</code>\n\n` +
-            `ðŸ” <b>Step 2 of 2 â€” New Password</b>\n` +
+          `✅ New Gmail set to <code>${escapeHtml(newEmail)}</code>\n\n` +
+            `🔐 <b>Step 2 of 2 — New Password</b>\n` +
             `Send your new password (minimum <b>8 characters</b>).\n\n` +
-            `ðŸ›¡ï¸ <i>Your message will be deleted immediately after sending.</i>`
+            `🛡️ <i>Your message will be deleted immediately after sending.</i>`
         );
       }
 
@@ -583,7 +583,7 @@ async function handleMessage(msg) {
         if (!rawText.trim() || rawText.length < 8 || rawText.length > 200) {
           return sendMessage(
             chatId,
-            `âš ï¸ <b>Password Too Short</b>\n\n` +
+            `⚠️ <b>Password Too Short</b>\n\n` +
               `Your password must be at least <b>8 characters</b> long. Please send a new password:`
           );
         }
@@ -612,8 +612,8 @@ async function handleMessage(msg) {
             userSteps.delete(chatId);
             return sendMessage(
               chatId,
-              `â³ <b>Token Expired or Already Used</b>\n\n` +
-                `Please generate a fresh token from the Login page â†’ Forgot Password.`
+              `⏳ <b>Token Expired or Already Used</b>\n\n` +
+                `Please generate a fresh token from the Login page → Forgot Password.`
             );
           }
 
@@ -636,7 +636,7 @@ async function handleMessage(msg) {
             state.step = "reset_new_email";
             return sendMessage(
               chatId,
-              `ðŸš« <b>Gmail Already Registered</b>\n\n` +
+              `🚫 <b>Gmail Already Registered</b>\n\n` +
                 `That Gmail was just claimed by another account. Please send a different Gmail address:`
             );
           }
@@ -647,13 +647,13 @@ async function handleMessage(msg) {
 
         userSteps.delete(chatId);
         const replyMarkup = getLoginMarkup();
-        const linkLine = replyMarkup ? "" : `\nðŸ”— ${escapeHtml(SITE_URL)}`;
+        const linkLine = replyMarkup ? "" : `\n🔗 ${escapeHtml(SITE_URL)}`;
 
         logLine(`TG BOT RESET (${state.mode}): id=${state.userId} tgId=${tgId}`);
 
         await sendMessage(
           chatId,
-          `âœ… <b>Account Updated Successfully!</b>\n\n` +
+          `✅ <b>Account Updated Successfully!</b>\n\n` +
             `You can now log in on <b>YouTeraPlay</b> with your updated details.${linkLine}`,
           replyMarkup ? { reply_markup: replyMarkup } : {}
         );
@@ -672,7 +672,7 @@ async function handleMessage(msg) {
     userSteps.delete(chatId);
     return sendMessage(
       chatId,
-      "âš ï¸ <b>Something went wrong.</b>\n\nPlease try again with /start or a fresh reset token."
+      "⚠️ <b>Something went wrong.</b>\n\nPlease try again with /start or a fresh reset token."
     );
   }
 }

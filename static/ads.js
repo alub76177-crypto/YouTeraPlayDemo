@@ -61,11 +61,11 @@
   async function run(purpose) {
     purpose = purpose === "coins" ? "coins" : "play";
     const cfg = await getConfig();
-    if (!cfg.enabled) return { ok: false, error: "Ads abhi available nahi hain. Jaldi aa raha hai!" };
+    if (!cfg.enabled) return { ok: false, error: "Ads are not available right now. Please try again later." };
 
     const start = await post("/api/ads/start", { purpose });
     if (!start.ok) {
-      return { ok: false, error: start.error || "Ad start nahi ho paya.", status: start.status, requireLogin: start.requireLogin };
+      return { ok: false, error: start.error || "Could not start the ad. Please try again.", status: start.status, requireLogin: start.requireLogin };
     }
     const nonce = start.nonce;
     const minSec = Number(start.min_seconds || cfg.min_seconds || 15);
@@ -160,7 +160,7 @@
         resolve(result);
       }
 
-      x.addEventListener("click", () => finish({ ok: false, error: "Ad poora dekhna zaroori hai." }));
+      x.addEventListener("click", () => finish({ ok: false, error: "Please watch the full ad to continue." }));
 
       go.addEventListener("click", async () => {
         if (busy || done) return;
@@ -176,11 +176,11 @@
               await sleep(Math.max(1, Number(r.wait_seconds || 2)) * 1000);
               continue;
             }
-            return finish({ ok: false, error: r.error || "Ad verify nahi hua.", status: r.status, requireLogin: r.requireLogin });
+            return finish({ ok: false, error: r.error || "Ad could not be verified. Please try again.", status: r.status, requireLogin: r.requireLogin });
           }
-          finish({ ok: false, error: "Ad verify nahi ho paya. Dobara try karein." });
+          finish({ ok: false, error: "Ad verification timed out. Please try again." });
         } catch (e) {
-          finish({ ok: false, error: "Network error. Dobara try karein." });
+          finish({ ok: false, error: "Network error while verifying ad. Please try again." });
         }
       });
     });

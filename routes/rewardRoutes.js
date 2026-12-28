@@ -219,8 +219,9 @@ router.post("/api/rewards/checkin", async (req, res) => {
 
     if (!state.canClaim) {
       await client.query("ROLLBACK");
-      const hrs = Math.floor(state.nextClaimInSeconds / 3600);
-      const mins = Math.ceil((state.nextClaimInSeconds % 3600) / 60);
+      const totalMins = Math.ceil(state.nextClaimInSeconds / 60);
+      const hrs = Math.floor(totalMins / 60);
+      const mins = totalMins % 60;
       return res.status(429).json({
         ok: false,
         error: `Next check-in opens in ${hrs}h ${mins}m`,
@@ -368,6 +369,8 @@ router.post("/api/rewards/redeem", async (req, res) => {
     return res.json({
       ok: true,
       coins: Number(updated.coins || 0),
+      redeemedPlan: plan.name,
+      queued: plan.tier !== "all_access" && newAllAccessMs > now,
       ...ent
     });
   } catch (e) {

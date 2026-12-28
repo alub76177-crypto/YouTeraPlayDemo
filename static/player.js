@@ -122,7 +122,7 @@ function friendlyError(status, data) {
     if (/password verify/i.test(raw)) return "Wrong password for this link.";
     if (code === "QUOTA_EXCEEDED") return data.role === "guest"
         ? "Guest play limit reached. Please log in to watch more."
-        : "Too many requests. Please try again later.";
+        : "Play limit reached. Please try again after the 6-hour reset.";
     if (code === "RATE_LIMITED" || status === 429) return "Too many requests. Please wait a moment and try again.";
     if (code === "HD_ONLY") return "This video is only available in HD (premium).";
     if (/invalid (terabox )?share url/i.test(raw)) return "Invalid URL. Please paste a valid TeraBox share link.";
@@ -430,9 +430,10 @@ function ytpLoadAds() {
 }
 async function ytpWatchAd(purpose) {
     await ytpLoadAds();
-    if (!window.YTPAds) return null;
+    if (!window.YTPAds) return { ok: false, error: "Could not load the ad player. Please try again." };
     const r = await window.YTPAds.run(purpose);
-    return r && r.ok && r.ad_pass ? r.ad_pass : null;
+    if (r && r.ok && r.ad_pass) return { ok: true, ad_pass: r.ad_pass };
+    return { ok: false, error: (r && r.error) || "Please watch the full ad to play this video." };
 }
 
 async function startPlayer() {
@@ -493,8 +494,9 @@ async function startPlayer() {
                 if (data.code !== "AD_REQUIRED") break;
                 // Limit khatam: video se pehle ad dikhao, phir ad_pass ke saath dobara try
                 setStatus("Limit reached. Please watch a short ad to play this video...");
-                adPass = await ytpWatchAd("play");
-                if (!adPass) throw new Error("Please watch the full ad to play this video.");
+                const adResult = await ytpWatchAd("play");
+                if (!adResult.ok) throw new Error(adResult.error);
+                adPass = adResult.ad_pass;
             }
             if (data.code === "AD_REQUIRED") throw new Error("Ad could not be verified. Please try again.");
             if (data.code === "QUOTA_EXCEEDED") {

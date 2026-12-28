@@ -319,8 +319,9 @@
     }
 
     if (!rewardState.canClaim) {
-      const hrs = Math.floor((rewardState.nextClaimInSeconds || 0) / 3600);
-      const mins = Math.ceil(((rewardState.nextClaimInSeconds || 0) % 3600) / 60);
+      const totalMins = Math.ceil((rewardState.nextClaimInSeconds || 0) / 60);
+      const hrs = Math.floor(totalMins / 60);
+      const mins = totalMins % 60;
       showToast("Next day opens after 23h cooldown (" + hrs + "h " + mins + "m left)", true);
       return;
     }
@@ -479,7 +480,8 @@
       closePlanModal();
       renderUI();
       playCrownToAvatarAnimation();
-      showToast(data.premiumPlan + " activated!");
+      const bought = data.redeemedPlan || plan.title || data.premiumPlan;
+      showToast(data.queued ? bought + " queued after your current plan!" : bought + " activated!");
     } catch {
       showToast("Network error while redeeming plan", true);
       if (confirmBtn) {

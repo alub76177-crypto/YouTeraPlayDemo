@@ -141,7 +141,7 @@
             <input type="email" id="forgotEmailInput" class="ytp-forgot-input" placeholder="Enter registered @gmail.com" autocomplete="email" required>
             <button type="submit" class="ytp-primary-btn" id="forgotEmailSubmitBtn">Get Reset Token</button>
           </form>
-          <button type="button" class="ytp-back-btn" id="backFromForgotEmailBtn">鈫� Back to Login</button>
+          <button type="button" class="ytp-back-btn" id="backFromForgotEmailBtn">&larr; Back to Login</button>
         </div>
 
         <div id="forgotTokenStep" class="ytp-forgot-step ia-hidden">
@@ -166,7 +166,7 @@
             <span>Change Password via Telegram</span>
           </a>
           <button type="button" class="ytp-link-btn" id="changeForgotEmailBtn">Use a different Gmail</button>
-          <button type="button" class="ytp-back-btn" id="backFromForgotBtn">鈫� Back to Login</button>
+          <button type="button" class="ytp-back-btn" id="backFromForgotBtn">&larr; Back to Login</button>
         </div>
       `;
       modalCard.appendChild(forgotPanel);

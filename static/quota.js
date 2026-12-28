@@ -180,8 +180,8 @@
     const loginBtn = document.getElementById("quotaPopupLoginBtn");
 
     if (s.role === "user") {
-      titleEl.textContent = "Too Many Requests";
-      descEl.textContent = `Too many requests, please try again later. Resets in ${formatCountdown(s.reset_in_seconds)}.`;
+      titleEl.textContent = `Play Limit Reached (${s.used}/${s.limit})`;
+      descEl.textContent = `You have used all ${s.limit} plays for this 6-hour window. Resets in ${formatCountdown(s.reset_in_seconds)}.`;
       loginBtn.style.display = "none";
     } else {
       titleEl.textContent = `Guest Limit Reached (${s.used}/${s.limit})`;
