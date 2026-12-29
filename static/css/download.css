@@ -301,3 +301,20 @@ body.light-theme .ytp-dl-note,
 html[data-theme="light"] .ytp-dl-note {
     color: #b45309;
 }
+
+/* Active downloads list + toast */
+.ytp-dl-job { margin-bottom: 12px; }
+.ytp-dl-job-name { margin-bottom: 6px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ytp-dl-job-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.ytp-dl-job-row .ytp-dl-prog-text { margin-top: 0; text-align: left; }
+.ytp-dl-job-row .ytp-dl-cancel { flex: none; height: 32px; padding: 0 10px; font-size: 12px; }
+.ytp-dl-card { max-height: 100%; overflow-y: auto; }
+.ytp-dl-toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 10000;
+    width: max-content; max-width: 90vw; padding: 11px 16px; border-radius: 12px;
+    background: #166534; color: #ffffff; text-align: center;
+    font: 600 13.5px/1.4 system-ui, -apple-system, sans-serif;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.ytp-dl-toast.is-err { background: #991b1b; }
+.ytp-dl-toast ~ .ytp-dl-toast { bottom: 84px; }
