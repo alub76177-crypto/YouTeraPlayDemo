@@ -9,6 +9,13 @@
   const FALLBACK_KBPS = { "360": 450, "480": 750, "720": 1350, "1080": 2400 };
   const LOCK_SVG = '<svg class="ytp-dl-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
 
+  const MAX_DOWNLOADS = 2;
+  const LIMIT_MSG = "Two video is already in progress, wait to complete atleast one.";
+  const SW_URL = "/static/js/dl-sw.js";
+
+  const jobs = new Map(); // active downloads: id -> job
+  let localSlots = 0;
+  let swPromise = null;
   const infoCache = new Map();
   let state = {
     target: null,
@@ -16,8 +23,7 @@
     selectedQ: "",
     items: {},
     loading: false,
-    downloading: false,
-    abortCtrl: null,
+    starting: false,
     runId: 0
   };
 
@@ -365,6 +371,131 @@
     throw new Error("Segment failed: " + (lastErr ? lastErr.message : "unknown error"));
   }
 
+  // ------------------------------------------------ Jobs, slots, toast, notification
+
+  function currentJob() {
+    const surl = state.info && state.info.surl;
+    return surl ? Array.from(jobs.values()).find((j) => j.surl === surl) : null;
+  }
+
+  // Ek sath max 2 download (saare tabs mila ke). Returns release(), ya null agar slot khali nahi.
+  async function acquireSlot() {
+    if (navigator.locks && navigator.locks.request) {
+      for (let i = 1; i <= MAX_DOWNLOADS; i++) {
+        const release = await new Promise((resolve) => {
+          navigator.locks.request("ytp-dl-slot-" + i, { ifAvailable: true }, (lock) => {
+            if (!lock) { resolve(null); return undefined; }
+            return new Promise((done) => resolve(done));
+          }).catch(() => resolve(null));
+        });
+        if (release) return release;
+      }
+      return null;
+    }
+    if (localSlots >= MAX_DOWNLOADS) return null;
+    localSlots++;
+    return () => { localSlots--; };
+  }
+
+  function toast(text, isError) {
+    const el = document.createElement("div");
+    el.className = "ytp-dl-toast" + (isError ? " is-err" : "");
+    el.setAttribute("role", "status");
+    el.textContent = text;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 4000);
+  }
+
+  function getSW() {
+    if (!("serviceWorker" in navigator) || !("Notification" in window)) return Promise.resolve(null);
+    if (!swPromise) {
+      swPromise = navigator.serviceWorker.register(SW_URL).then((reg) => {
+        const w = reg.installing || reg.waiting;
+        if (reg.active || !w) return reg;
+        return new Promise((resolve) => {
+          w.addEventListener("statechange", () => {
+            if (w.state === "activated") resolve(reg);
+          });
+        });
+      }).catch(() => null);
+    }
+    return swPromise;
+  }
+
+  function askNotifyPermission() {
+    try {
+      if ("Notification" in window && Notification.permission === "default") {
+        const p = Notification.requestPermission();
+        if (p && p.catch) p.catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  function notifyProgress(job) {
+    job.notifyQueue = job.notifyQueue.then(async () => {
+      const reg = await getSW();
+      if (!reg || job.ended || Notification.permission !== "granted") return;
+      await reg.showNotification(job.title + " (" + job.q + "p)", {
+        body: job.text,
+        tag: job.id,
+        data: { id: job.id },
+        silent: true,
+        renotify: false,
+        requireInteraction: true,
+        actions: [{ action: "cancel", title: "Cancel" }]
+      });
+    }).catch(() => {});
+  }
+
+  function closeNotification(job) {
+    job.ended = true;
+    job.notifyQueue = job.notifyQueue.then(async () => {
+      const reg = swPromise && await swPromise;
+      if (!reg) return;
+      (await reg.getNotifications({ tag: job.id })).forEach((n) => n.close());
+    }).catch(() => {});
+  }
+
+  function cancelJob(id) {
+    const job = jobs.get(id);
+    if (job) job.ctrl.abort();
+  }
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("message", (e) => {
+      if (e.data && e.data.type === "ytp-dl-cancel") cancelJob(e.data.id);
+    });
+    if (navigator.serviceWorker.startMessages) navigator.serviceWorker.startMessages();
+  }
+
+  function renderJobs() {
+    const box = document.getElementById("ytpDlJobs");
+    if (!box) return;
+    for (const row of Array.from(box.children)) {
+      if (!jobs.has(row.dataset.id)) row.remove();
+    }
+    for (const job of jobs.values()) {
+      let row = box.querySelector('[data-id="' + job.id + '"]');
+      if (!row) {
+        row = document.createElement("div");
+        row.className = "ytp-dl-job";
+        row.dataset.id = job.id;
+        row.innerHTML =
+          '<div class="ytp-dl-job-name"></div>' +
+          '<progress class="ytp-dl-prog" max="100"></progress>' +
+          '<div class="ytp-dl-job-row">' +
+            '<div class="ytp-dl-prog-text"></div>' +
+            '<button type="button" class="ytp-dl-cancel">Cancel</button>' +
+          '</div>';
+        row.querySelector(".ytp-dl-job-name").textContent = job.title + " (" + job.q + "p)";
+        row.querySelector("button").addEventListener("click", () => cancelJob(job.id));
+        box.appendChild(row);
+      }
+      row.querySelector("progress").value = job.pct;
+      row.querySelector(".ytp-dl-prog-text").textContent = job.text;
+    }
+  }
+
   // ------------------------------------------------ Modal DOM
 
   function ensureModal() {
@@ -384,13 +515,9 @@
         '<div class="ytp-dl-divider"></div>' +
         '<p class="ytp-dl-note" id="ytpDlNote" hidden></p>' +
         '<p class="ytp-dl-msg" id="ytpDlMsg" hidden></p>' +
-        '<div class="ytp-dl-prog-wrap" id="ytpDlProgWrap" hidden>' +
-          '<progress class="ytp-dl-prog" id="ytpDlProg" value="0" max="100"></progress>' +
-          '<div class="ytp-dl-prog-text" id="ytpDlProgText"></div>' +
-        '</div>' +
+        '<div id="ytpDlJobs"></div>' +
         '<div class="ytp-dl-actions">' +
           '<button type="button" class="ytp-dl-go" id="ytpDlGo">Download</button>' +
-          '<button type="button" class="ytp-dl-cancel" id="ytpDlCancel" hidden>Cancel</button>' +
         '</div>' +
         '<button type="button" class="ytp-dl-retry" id="ytpDlRetry" hidden>Retry</button>' +
       '</div>';
@@ -401,7 +528,6 @@
     });
     document.getElementById("ytpDlClose").addEventListener("click", requestClose);
     document.getElementById("ytpDlGo").addEventListener("click", handlePrimaryClick);
-    document.getElementById("ytpDlCancel").addEventListener("click", cancelDownload);
     document.getElementById("ytpDlRetry").addEventListener("click", () => {
       if (state.target) openDownloadModal(state.target);
     });
@@ -410,11 +536,8 @@
     });
   }
 
+  // Card band karne se download cancel nahi hota
   function requestClose() {
-    if (state.downloading) {
-      if (!window.confirm("A download is in progress. Cancel it?")) return;
-      cancelDownload();
-    }
     const modal = document.getElementById("ytpDlModal");
     if (modal) modal.classList.remove("open");
   }
@@ -434,6 +557,8 @@
     if (!grid || !note || !go) return;
 
     const info = state.info;
+    const job = currentJob();
+    if (job) state.selectedQ = job.q;
     grid.innerHTML = "";
 
     if (!info) {
@@ -452,7 +577,7 @@
       if (!it.available) btn.classList.add("is-unavail");
       else if (!unlocked) btn.classList.add("is-locked");
       else if (state.selectedQ === q) btn.classList.add("is-selected");
-      btn.disabled = !it.available || state.downloading;
+      btn.disabled = !it.available || Boolean(job);
 
       const top = document.createElement("span");
       top.className = "ytp-dl-q";
@@ -474,7 +599,7 @@
             setMsg("All-Access pass (Weekly / Monthly / Ultra) unlocks all download qualities.", "");
             return;
           }
-          if (state.downloading) return;
+          if (currentJob()) return;
           state.selectedQ = q;
           renderGrid();
         });
@@ -491,9 +616,9 @@
       go.textContent = "Unlock with All-Access";
     } else {
       note.hidden = true;
-      go.disabled = state.downloading || !state.selectedQ;
-      go.textContent = state.downloading
-        ? "Downloading " + state.selectedQ + "p..."
+      go.disabled = Boolean(job) || !state.selectedQ;
+      go.textContent = job
+        ? "Downloading....."
         : state.selectedQ
           ? "Download " + state.selectedQ + "p"
           : "Download";
@@ -501,19 +626,12 @@
   }
 
   function handlePrimaryClick() {
-    if (!state.info || state.downloading) return;
+    if (!state.info || state.starting || currentJob()) return;
     if (!state.info.unlocked) {
       window.location.href = "/rewards";
       return;
     }
     startDownload(state.selectedQ);
-  }
-
-  function cancelDownload() {
-    if (state.abortCtrl) {
-      state.abortCtrl.abort();
-      state.abortCtrl = null;
-    }
   }
 
   // ------------------------------------------------ Start Client Download
@@ -522,6 +640,9 @@
     const it = state.items[q];
     const info = state.info;
     if (!it || !it.available || !it.stream_url || !info) return;
+
+    state.starting = true;
+    let release = null;
 
     // Pick save target synchronously if desktop supports streaming directly to disk
     let fileHandle = null;
@@ -533,8 +654,18 @@
       const ok = window.confirm(
         "This download is about " + fmtMB(it.estBytes) + ". Large files use device memory in mobile browsers. Continue?"
       );
-      if (!ok) return;
+      if (!ok) { state.starting = false; return; }
     }
+
+    release = await acquireSlot();
+    if (!release) {
+      state.starting = false;
+      setMsg(LIMIT_MSG, "err");
+      toast(LIMIT_MSG, true);
+      return;
+    }
+    // Picker ke bina wale browsers me permission click ke turant baad maangni padti hai
+    if (!supportsPicker) askNotifyPermission();
 
     if (supportsPicker && it.parsed) {
       try {
@@ -549,31 +680,41 @@
         });
         writable = await fileHandle.createWritable();
       } catch (e) {
-        if (e && e.name === "AbortError") return; // user closed save dialog
+        if (e && e.name === "AbortError") { // user closed save dialog
+          release();
+          state.starting = false;
+          return;
+        }
         writable = null;
       }
     }
 
+    askNotifyPermission();
+
     const ctrl = new AbortController();
-    state.abortCtrl = ctrl;
-    state.downloading = true;
+    const job = {
+      id: "ytp-dl-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8),
+      surl: info.surl,
+      title: info.title || "Video",
+      q,
+      ctrl,
+      pct: 0,
+      text: "Downloading..... 0%",
+      ended: false,
+      notifyQueue: Promise.resolve()
+    };
+    jobs.set(job.id, job);
+    state.starting = false;
+    const isShowing = () => Boolean(state.info && state.info.surl === job.surl);
 
-    const progWrap = document.getElementById("ytpDlProgWrap");
-    const prog = document.getElementById("ytpDlProg");
-    const progText = document.getElementById("ytpDlProgText");
-    const cancelBtn = document.getElementById("ytpDlCancel");
-    const retryBtn = document.getElementById("ytpDlRetry");
-
-    retryBtn.hidden = true;
-    progWrap.hidden = false;
-    cancelBtn.hidden = false;
-    prog.value = 0;
-    progText.textContent = "Preparing download...";
-    setMsg("Downloading directly to your device...", "");
+    setMsg("", "");
+    renderJobs();
     renderGrid();
+    notifyProgress(job);
 
     const t0 = Date.now();
     let lastUi = 0;
+    let lastNotify = t0;
 
     try {
       // Load playlist if not already cached
@@ -602,17 +743,24 @@
       const pending = writable ? new Map() : null;
       let nextWriteIdx = 0;
 
-      async function storeChunk(orderIdx, buf) {
-        if (writable) {
-          pending.set(orderIdx, buf);
+      // Disk par likhna ek hi line (queue) me, warna parallel workers chunk repeat/skip kar dete hain
+      let writeChain = Promise.resolve();
+
+      function storeChunk(orderIdx, buf) {
+        if (!writable) {
+          chunks[orderIdx] = buf;
+          return Promise.resolve();
+        }
+        pending.set(orderIdx, buf);
+        writeChain = writeChain.then(async () => {
           while (pending.has(nextWriteIdx)) {
-            await writable.write(pending.get(nextWriteIdx));
+            const chunk = pending.get(nextWriteIdx);
             pending.delete(nextWriteIdx);
+            await writable.write(chunk);
             nextWriteIdx++;
           }
-        } else {
-          chunks[orderIdx] = buf;
-        }
+        });
+        return writeChain;
       }
 
       function updateProgress(force) {
@@ -621,14 +769,17 @@
         lastUi = now;
         const pct = Math.min(100, (doneCount / totalSegs) * 100);
         const elSec = Math.max(0.1, (now - t0) / 1000);
-        const speed = gotBytes / elSec;
         const rate = doneCount / elSec;
         const eta = rate > 0 ? (totalSegs - doneCount) / rate : 0;
-        prog.value = pct;
         const estPart = it.estBytes > 0 ? " / ~" + fmtMB(it.estBytes) : "";
-        progText.textContent =
-          pct.toFixed(0) + "% · " + doneCount + "/" + totalSegs + " · " +
-          fmtMB(gotBytes) + estPart + " · " + fmtMB(speed) + "/s · ETA " + fmtTime(eta);
+        job.pct = pct;
+        job.text = "Downloading..... " + pct.toFixed(0) + "% · " +
+          (fmtMB(gotBytes) || "0 MB") + estPart + " · ETA " + fmtTime(eta);
+        renderJobs();
+        if (now - lastNotify >= 2000) {
+          lastNotify = now;
+          notifyProgress(job);
+        }
       }
 
       const offset = parsed.initSegment ? 1 : 0;
@@ -671,11 +822,15 @@
 
       updateProgress(true);
       const fname = safeFilename(info.title, q, rawExt);
+      const done = (text) => {
+        if (isShowing()) setMsg(text, "ok");
+        toast("Download complete");
+      };
 
       if (writable) {
         await writable.close();
         writable = null;
-        setMsg("Saved " + fname + " (" + fmtMB(gotBytes) + ").", "ok");
+        done("Saved " + fname + " (" + fmtMB(gotBytes) + ").");
       } else {
         const mime = rawExt === "mp4" ? "video/mp4" : "video/mp2t";
         const blob = new Blob(chunks, { type: mime });
@@ -687,28 +842,29 @@
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
-        setMsg(
+        done(
           rawExt === "ts"
             ? "Saved " + fname + " (" + fmtMB(gotBytes) + "). Plays in VLC, MX Player, and most players."
-            : "Saved " + fname + " (" + fmtMB(gotBytes) + ").",
-          "ok"
+            : "Saved " + fname + " (" + fmtMB(gotBytes) + ")."
         );
       }
-      prog.value = 100;
     } catch (e) {
       if (writable) {
         try { await writable.abort(); } catch (_) {}
       }
       if (e && e.name === "AbortError") {
-        setMsg("Download cancelled.", "");
+        if (isShowing()) setMsg("Download cancelled.", "");
+        toast("Download cancelled");
       } else {
-        setMsg((e && e.message) || "Download failed. Please try again.", "err");
+        const msg = (e && e.message) || "Download failed. Please try again.";
+        if (isShowing()) setMsg(msg, "err");
+        toast(msg, true);
       }
-      progWrap.hidden = true;
     } finally {
-      state.downloading = false;
-      state.abortCtrl = null;
-      cancelBtn.hidden = true;
+      closeNotification(job);
+      jobs.delete(job.id);
+      release();
+      renderJobs();
       renderGrid();
     }
   }
@@ -734,16 +890,13 @@
 
     const modal = document.getElementById("ytpDlModal");
     const titleEl = document.getElementById("ytpDlTitle");
-    const progWrap = document.getElementById("ytpDlProgWrap");
     const retryBtn = document.getElementById("ytpDlRetry");
-    const cancelBtn = document.getElementById("ytpDlCancel");
 
     titleEl.textContent = target.title || "Video";
-    progWrap.hidden = true;
     retryBtn.hidden = true;
-    cancelBtn.hidden = true;
     setMsg("Loading download qualities...", "");
     renderGrid();
+    renderJobs();
     modal.classList.add("open");
 
     try {
@@ -881,10 +1034,14 @@
   }
 
   window.addEventListener("beforeunload", (e) => {
-    if (state.downloading) {
+    if (jobs.size) {
       e.preventDefault();
       e.returnValue = "";
     }
+  });
+
+  window.addEventListener("pagehide", () => {
+    for (const job of jobs.values()) closeNotification(job);
   });
 
   window.openDownloadModal = openDownloadModal;
