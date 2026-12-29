@@ -312,7 +312,20 @@
             });
         });
 
-        $("actions").replaceChildren(save, share, report);
+        const download = el("button", "action", "Download");
+        download.type = "button";
+        download.addEventListener("click", () => {
+            if (typeof window.openDownloadModal === "function") {
+                window.openDownloadModal({
+                    surl: v.surl,
+                    title: cleanTitle(v.title),
+                    size_mb: Number(v.size_mb || 0),
+                    duration_s: Number(v.duration_s || 0)
+                });
+            }
+        });
+
+        $("actions").replaceChildren(save, share, download, report);
     }
 
     let loadedSurl = null;   // video the player is holding right now

@@ -15,7 +15,7 @@ const {
   verifyStreamAccess
 } = require("../utils/helpers");
 const { decodeBearerUser, safeEqual } = require("../utils/auth");
-const { resolveShare, resolveDlink } = require("../services/terabox");
+const { resolveShare } = require("../services/terabox");
 const { reservePlay, releasePlay, getUserEntitlementsById } = require("../services/quotaService");
 const ads = require("../services/adService");
 const { fetchAllPlaylists } = require("../services/streamResolver");
@@ -204,8 +204,6 @@ async function handleCreateInner(req, res, ctx) {
         size_mb: Number(existing.size_mb || 0),
         quality: outQuality,
         qualities: signedQualities,
-        dlink: _entCached.downloadsUnlocked ? (existing.dlink || "") : "",
-        download_url: _entCached.downloadsUnlocked && existing.dlink ? signWorkerUrl(existing.dlink, downloadExpTs) : "",
         duration_s: existing.duration_s || 0,
         thumbnail_url: existing.thumbnail_url || "",
         expires_in_seconds: rem,
@@ -213,7 +211,7 @@ async function handleCreateInner(req, res, ctx) {
       });
     }
 
-    // 2. Resolve fresh from TeraBox (All qualities + dlink)
+    // 2. Resolve fresh from TeraBox (All qualities)
     const cookie = cookieHeader();
     if (!cookie) {
       logLine(`[ERROR] TERABOX_COOKIE missing for surl=${surl}`);
@@ -235,10 +233,7 @@ async function handleCreateInner(req, res, ctx) {
       ...new Set([data.domain, "dm.terabox.app", "dm.1024tera.com"].filter(Boolean))
     ].sort((a, b) => (a.startsWith("dm.") ? 0 : 1) - (b.startsWith("dm.") ? 0 : 1));
 
-    const [pl, rawDlink] = await Promise.all([
-      fetchAllPlaylists(data, surl, cookie, expTs, null, doms),
-      resolveDlink(data, surl, cookie)
-    ]);
+    const pl = await fetchAllPlaylists(data, surl, cookie, expTs, null, doms);
 
     if (!pl.ok) {
       logLine(`[ERROR] Playlist failed | surl=${surl} | file="${data.picked?.server_filename || ""}" | code=${pl.code || "UNKNOWN"} | reason=${pl.err}`);
@@ -259,8 +254,6 @@ async function handleCreateInner(req, res, ctx) {
         playlistsMap[item.token] = item.text;
       }
     }
-
-    const downloadUrl = rawDlink ? signWorkerUrl(rawDlink, expTs) : "";
 
     // Save to `thumbnails` table (sirf default file). Naya video pehle private rehta hai,
     // playback chalne par /api/played use public karta hai. Password wala link kabhi public nahi aur password DB me save nahi hota.
@@ -327,7 +320,7 @@ async function handleCreateInner(req, res, ctx) {
         qTok["720"] ? `${base}/fast_stream?token=${qTok["720"]}.m3u8` : "",
         qTok["480"] ? `${base}/fast_stream?token=${qTok["480"]}.m3u8` : "",
         qTok["360"] ? `${base}/fast_stream?token=${qTok["360"]}.m3u8` : "",
-        rawDlink || "",
+        "",
         pl.defaultQuality,
         pl.defaultText,
         JSON.stringify(playlistsMap),
@@ -342,7 +335,7 @@ async function handleCreateInner(req, res, ctx) {
 
     const elapsed = Math.round(((Date.now() - t0) / 1000) * 10) / 10;
     const foundQs = Object.keys(pl.validMap).join(",");
-    logLine(`[NEW URL] surl=${surl} | file="${fileName}" | qualities=[${foundQs}] | dlink=${Boolean(rawDlink)} | time=${elapsed}s`);
+    logLine(`[NEW URL] surl=${surl} | file="${fileName}" | qualities=[${foundQs}] | time=${elapsed}s`);
 
     const _uFresh = decodeBearerUser(req);
     const _entFresh = await getUserEntitlementsById(_uFresh && _uFresh.id);
@@ -387,8 +380,6 @@ async function handleCreateInner(req, res, ctx) {
       size_mb: sizeMb,
       quality: outQuality,
       qualities: signedQualities,
-      dlink: _entFresh.downloadsUnlocked ? (rawDlink || "") : "",
-      download_url: _entFresh.downloadsUnlocked ? downloadUrl : "",
       segments: pl.segments,
       duration_s: pl.duration,
       thumbnail_url: rawThumb,
@@ -443,17 +434,16 @@ router.post("/api/played", async (req, res) => {
   }
 });
 
-// Direct Download endpoint (/download?surl=...)
-router.get("/download", async (req, res) => {
-  let surl = String(req.query.surl || "").trim();
+// Download quality info (/api/download/info) — HLS client-side download, zero video load on server
+// Locked users (guest, free, starter) NEVER receive signed stream URLs.
+router.post("/api/download/info", async (req, res) => {
+  let surl = String(req.body?.surl || "").trim();
   if (!surl) return res.status(400).json({ ok: false, error: "Missing surl" });
+  const pwd = String(req.body?.pwd || "").trim();
 
-  // Downloads sirf All-Access premium ke liye
   const _dlUser = decodeBearerUser(req);
   const _dlEnt = await getUserEntitlementsById(_dlUser && _dlUser.id);
-  if (!_dlEnt.downloadsUnlocked) {
-    return res.status(403).json({ ok: false, code: "PREMIUM_REQUIRED", error: "All-Access premium is required to download videos." });
-  }
+  const unlocked = Boolean(_dlEnt.downloadsUnlocked);
 
   try {
     const video = await lookupVideo(surl);
@@ -461,26 +451,60 @@ router.get("/download", async (req, res) => {
       return res.status(451).json({ ok: false, code: "BLOCKED", error: "This video has been removed." });
     }
     if (video) surl = video.surl;
+
     const { rows } = await pool.query(
-      `SELECT dlink, pwd_hash, EXTRACT(EPOCH FROM (expires_at - NOW()))::INT AS rem
-       FROM videos WHERE surl = $1 AND expires_at > NOW()`,
+      `SELECT v.url_1080, v.url_720, v.url_480, v.url_360,
+              v.pwd_hash, v.file_name, v.size_mb, v.duration_s,
+              t.title, t.size_mb AS thumb_size_mb, t.duration_s AS thumb_dur_s
+       FROM videos v
+       LEFT JOIN thumbnails t ON t.surl = v.surl
+       WHERE v.surl = $1 AND v.expires_at > NOW()`,
       [surl]
     );
-    if (!rows.length || !rows[0].dlink || (rows[0].pwd_hash && rows[0].pwd_hash !== hashPwd(String(req.query.pwd || "")))) {
-      logLine(`[ERROR] Download link missing/expired | surl=${surl}`);
-      return res.status(404).json({ ok: false, error: "Active download link not found. Resolve video first." });
+    if (!rows.length) {
+      return res.status(404).json({
+        ok: false,
+        code: "NOT_CACHED",
+        error: "Please play this video first to prepare download qualities."
+      });
     }
-    logLine(`[DOWNLOAD] Served dlink | surl=${surl}`);
-    const expTs = Math.floor(Date.now() / 1000) + Math.max(60, rows[0].rem || 3600);
-    try { const u = decodeBearerUser(req); if (u && surl) { await pool.query("INSERT INTO watch_history (user_id, surl, watched_at) VALUES ($1, $2, NOW()) ON CONFLICT (user_id, surl) DO UPDATE SET watched_at = NOW()", [u.id, surl]); } } catch (_) {}
+    const row = rows[0];
+    if (row.pwd_hash && row.pwd_hash !== hashPwd(pwd)) {
+      return res.status(403).json({
+        ok: false,
+        code: "PASSWORD_REQUIRED",
+        error: "This link is password protected. Open it with ?pwd=PASSWORD first."
+      });
+    }
+
+    const base = baseUrlOf(req);
+    const title = String(row.file_name || row.title || (video && video.title) || surl);
+    const durationS = Number(row.duration_s || row.thumb_dur_s || 0);
+    const sourceSizeMb = Number(row.size_mb || row.thumb_size_mb || 0);
+
+    const qualities = ["360", "480", "720", "1080"].map((q) => {
+      const rawTok = tokenFromFastStreamUrl(row[`url_${q}`]);
+      const available = Boolean(rawTok);
+      return {
+        q,
+        available,
+        stream_url: unlocked && available ? buildStreamUrl(base, rawTok) : ""
+      };
+    });
+
     return res.json({
       ok: true,
+      unlocked,
+      tier: _dlEnt.tier,
       surl: (video && video.public_id) || surl,
-      dlink: rows[0].dlink,
-      download_url: signWorkerUrl(rows[0].dlink, expTs)
+      title,
+      duration_s: durationS,
+      size_mb: sourceSizeMb,
+      qualities
     });
   } catch (e) {
-    return res.status(500).json({ ok: false, error: "Server error" });
+    logLine(`[ERROR] download/info failed | surl=${surl} | ${e.message}`);
+    return res.status(500).json({ ok: false, error: "Unable to load download options." });
   }
 });
 

@@ -516,7 +516,12 @@ async function startPlayer() {
 
         if (resolved) {
             resolved.play_url = fixHost(resolved.play_url);
-            title.textContent = resolved.file || nameFromUrl(resolved.play_url);
+            const _dlTitle = resolved.file || nameFromUrl(resolved.play_url);
+            title.textContent = _dlTitle;
+            let _dlPwd = "";
+            try { const _pu = new URL(url); _dlPwd = _pu.searchParams.get("pwd") || ((_pu.hash.match(/pwd=([^&\s]+)/) || [])[1] || ""); } catch (_) {}
+            window.YTPCurrentVideo = { surl: resolved.surl || "", title: _dlTitle, size_mb: Number(resolved.size_mb || 0), duration_s: Number(resolved.duration_s || 0), pwd: _dlPwd };
+            window.dispatchEvent(new CustomEvent("ytp:video-ready", { detail: window.YTPCurrentVideo }));
             setStatus("Video resolved. Loading player...");
             try {
                 await tryStream(resolved.play_url, guessTypeFromStream(resolved.play_url), token);
@@ -543,6 +548,8 @@ async function startPlayer() {
         }
 
         /* 4. Resolver failed */
+        window.YTPCurrentVideo = null;
+        window.dispatchEvent(new CustomEvent("ytp:video-ready", { detail: null }));
         title.textContent = "Unable to play";
         return showError((resolveError && resolveError.message) || "Unable to play this video.");
 

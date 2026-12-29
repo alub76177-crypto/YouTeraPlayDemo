@@ -265,66 +265,8 @@ async function fetchShareTokens(dom, surl, cookie) {
   }
 }
 
-async function resolveDlink(data, surl, cookie) {
-  if (data.picked && typeof data.picked.dlink === "string" && data.picked.dlink.startsWith("http")) {
-    return data.picked.dlink;
-  }
-
-  const dom = data.domain || "dm.terabox.app";
-  const activeCookie = data.cookie || cookie;
-  const referer = `https://${dom}/wap/share/filelist?surl=${surl}`;
-  const fidStr = `[${data.picked.fs_id}]`;
-
-  const metaUrl =
-    `https://${dom}/api/filemetas?app_id=${APP_ID}&web=1&channel=dubox&clienttype=0` +
-    `&dlink=1&fsids=${encodeURIComponent(fidStr)}`;
-
-  const [metaRes, tokens] = await Promise.all([
-    getJson(metaUrl, activeCookie, referer, 5000),
-    fetchShareTokens(dom, surl, activeCookie)
-  ]);
-
-  logLine(`DLINK metaRes: errno=${metaRes?.errno} jsToken=${Boolean(tokens.jsToken)}`);
-  if (metaRes && metaRes.errno === 0 && Array.isArray(metaRes.info) && metaRes.info[0]?.dlink) {
-    return metaRes.info[0].dlink;
-  }
-
-  const dp = Math.floor(400000000000000000 + Math.random() * 500000000000000000);
-  let postUrl =
-    `https://${dom}/share/download?app_id=${APP_ID}&web=1&channel=dubox&clienttype=0` +
-    `&jsToken=${encodeURIComponent(tokens.jsToken)}&dp-logid=${dp}`;
-  if (tokens.bdstoken) postUrl += `&bdstoken=${encodeURIComponent(tokens.bdstoken)}`;
-
-  const postRes = await postFormJson(
-    postUrl,
-    {
-      encrypt: "0",
-      product: "share",
-      uk: String(data.uk),
-      primaryid: String(data.shareid),
-      fid_list: fidStr,
-      sign: String(data.sign || ""),
-      timestamp: String(data.timestamp || "")
-    },
-    activeCookie,
-    referer,
-    5000
-  );
-
-  logLine(`DLINK postRes: errno=${postRes?.errno} msg=${postRes?.errmsg || ""}`);
-  if (postRes && postRes.errno === 0) {
-    if (typeof postRes.dlink === "string" && postRes.dlink.startsWith("http")) return postRes.dlink;
-    if (Array.isArray(postRes.list) && postRes.list[0] && typeof postRes.list[0].dlink === "string") {
-      return postRes.list[0].dlink;
-    }
-  }
-
-  return "";
-}
-
 module.exports = {
   getJson,
   getTextWithFinalUrl,
-  resolveShare,
-  resolveDlink
+  resolveShare
 };
