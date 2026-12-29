@@ -69,7 +69,7 @@ function rateLimit({ windowMs, max, message, keyFn }) {
       return res.status(429).json({
         ok: false,
         code: "RATE_LIMITED",
-        error: message || "Bahut zyada requests. Thoda ruk kar dobara try karein.",
+        error: message || "Too many requests. Please wait a moment and try again.",
         retry_after_seconds: retry
       });
     }

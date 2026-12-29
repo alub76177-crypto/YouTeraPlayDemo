@@ -25,7 +25,7 @@ const loginAccountLimiter = rateLimit({
   windowMs: 15 * 60_000,
   max: 8,
   keyFn: (req) => String(req.body?.email || "").trim().toLowerCase().slice(0, 254) || clientIp(req),
-  message: "Bahut zyada login attempts is account par. Thodi der baad try karein."
+  message: "Too many login attempts for this account. Please try again later."
 });
 
 // Forgot password rate limits (IP + per-email)

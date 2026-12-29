@@ -13,7 +13,7 @@ const COOLDOWN_SECONDS = 5 * 60;
 // Login + video + duplicate + 5 minute limit, sab ek jagah check
 async function checkReport(req, surl) {
   const auth = getBearerUser(req);
-  if (!auth) return { status: 401, error: "Report karne ke liye pehle login karein." };
+  if (!auth) return { status: 401, error: "Please log in to report a video." };
   const video = await lookupVideo(surl);
   if (!video) return { status: 404, error: "Video not found" };
   const { rows } = await pool.query(
@@ -24,15 +24,15 @@ async function checkReport(req, surl) {
     [auth.id, video.surl]
   );
   const user = rows[0];
-  if (!user) return { status: 401, error: "Dobara login karein." };
-  if (user.already) return { status: 409, error: "Aap is video ko pehle hi report kar chuke hain." };
+  if (!user) return { status: 401, error: "Please log in again." };
+  if (user.already) return { status: 409, error: "You have already reported this video." };
   if (user.wait > 0) return cooldown(user.wait);
   return { user, video };
 }
 
 const cooldown = (wait) => ({
   status: 429,
-  error: `5 minute me sirf 1 report. ${Math.ceil(wait / 60)} minute baad try karein.`
+  error: `You can submit 1 report every 5 minutes. Please try again in ${Math.ceil(wait / 60)} min.`
 });
 
 const fail = (res, r) => res.status(r.status).json({ ok: false, error: r.error });

@@ -26,7 +26,7 @@
   function needLogin() {
     document.getElementById("ytpReportModal")?.classList.remove("open");
     if (typeof window.openAuthModal === "function") window.openAuthModal("login");
-    else alert("Report karne ke liye pehle login karein.");
+    else alert("Please log in to report a video.");
   }
 
   function ensureModal() {
@@ -52,7 +52,7 @@
         </div>
         <p id="ytpReportTitle"></p>
         <div class="ytp-report-reasons">${radiosHtml}</div>
-        <textarea id="ytpReportDetails" rows="3" maxlength="400" placeholder="Apna reason type karein (optional)..."></textarea>
+        <textarea id="ytpReportDetails" rows="3" maxlength="400" placeholder="Describe your reason (optional)..."></textarea>
         <div id="ytpReportMsg"></div>
         <div class="ytp-report-actions">
           <button type="button" id="ytpReportCopy">Copy Details</button>
@@ -76,7 +76,7 @@
       const text = `To: ${info.email}\n${mailBody()}`;
       try {
         await navigator.clipboard.writeText(text);
-        setMsg("Details copy ho gayi hain!", "#4ade80");
+        setMsg("Details copied!", "#4ade80");
       } catch (_) {
         prompt("Copy report details:", text);
       }
@@ -139,14 +139,14 @@
       const data = await r.json().catch(() => ({}));
       if (r.status === 401) return needLogin();
       if (!r.ok) {
-        setMsg(data.error || "Report save nahi hua, phir try karein.", "#f87171");
+        setMsg(data.error || "Could not save report. Please try again.", "#f87171");
         btn.disabled = false;
         return;
       }
       if (target.onSuccess) target.onSuccess();
-      setMsg("Report submit ho gayi.", "#4ade80");
+      setMsg("Report submitted.", "#4ade80");
     } catch (_) {
-      setMsg("Network error, dobara try karein.", "#f87171");
+      setMsg("Network error. Please try again.", "#f87171");
       btn.disabled = false;
     }
   }
@@ -158,12 +158,12 @@
       const data = await r.json().catch(() => ({}));
       if (target !== activeTarget) return;
       if (r.status === 401) return needLogin();
-      if (!r.ok) return setMsg(data.error || "Abhi report nahi ho sakti.", "#f87171");
-      if (!data.email) return setMsg("REPORT_EMAIL .env mein set nahi hai.", "#f87171");
+      if (!r.ok) return setMsg(data.error || "Reporting is unavailable right now. Please try again later.", "#f87171");
+      if (!data.email) return setMsg("Reporting is temporarily unavailable.", "#f87171");
       info = data;
       btn.disabled = false;
     } catch (_) {
-      setMsg("Network error, dobara try karein.", "#f87171");
+      setMsg("Network error. Please try again.", "#f87171");
     }
   }
 

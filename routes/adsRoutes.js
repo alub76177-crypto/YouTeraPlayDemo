@@ -17,7 +17,7 @@ router.post("/api/ads/start", async (req, res) => {
     return res.status(r.status || 200).json(r);
   } catch (e) {
     logLine(`ADS start error: ${e.message}`);
-    return res.status(500).json({ ok: false, error: "Ad start nahi ho paya" });
+    return res.status(500).json({ ok: false, error: "Could not start the ad" });
   }
 });
 
@@ -27,7 +27,7 @@ router.post("/api/ads/complete", async (req, res) => {
     return res.status(r.status || 200).json(r);
   } catch (e) {
     logLine(`ADS complete error: ${e.message}`);
-    return res.status(500).json({ ok: false, error: "Ad verify nahi ho paya" });
+    return res.status(500).json({ ok: false, error: "Could not verify the ad" });
   }
 });
 

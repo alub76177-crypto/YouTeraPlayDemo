@@ -104,13 +104,17 @@
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok },
         body: JSON.stringify({ surl })
       });
-      const d = await r.json();
-      if (d && d.ok) {
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d && d.ok) {
         if (d.bookmarked) savedSet.add(surl);
         else savedSet.delete(surl);
         paintIcon(d.bookmarked);
+      } else {
+        alert(d.error || "Could not update bookmark. Please try again.");
       }
-    } catch (_) {}
+    } catch (_) {
+      alert("Network error. Could not update bookmark.");
+    }
     btn.disabled = false;
   });
 

@@ -88,13 +88,17 @@
                 headers: { "Content-Type": "application/json", Authorization: "Bearer " + tok },
                 body: JSON.stringify({ surl })
             });
-            const data = await res.json();
-            if (data && data.ok) {
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data && data.ok) {
                 if (data.bookmarked) bookmarkedIds.add(surl);
                 else bookmarkedIds.delete(surl);
                 paintBookmarks();
+            } else {
+                alert(data.error || "Could not update bookmark. Please try again.");
             }
-        } catch (_) {}
+        } catch (_) {
+            alert("Network error. Could not update bookmark.");
+        }
         b.disabled = false;
     }
 

@@ -67,9 +67,12 @@
         b.disabled = true;
         try {
             const r = await fetch("/api/bookmarks/toggle", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token() }, body: JSON.stringify({ surl: v.surl }) });
-            const d = await r.json();
-            if (d.ok && !d.bookmarked) { videos = videos.filter((x) => x.surl !== v.surl); return render(); }
-        } catch (_) {}
+            const d = await r.json().catch(() => ({}));
+            if (r.ok && d.ok && !d.bookmarked) { videos = videos.filter((x) => x.surl !== v.surl); return render(); }
+            if (!r.ok || !d.ok) alert(d.error || "Could not remove bookmark. Please try again.");
+        } catch (_) {
+            alert("Network error. Could not remove bookmark.");
+        }
         b.disabled = false;
     }
 
@@ -148,8 +151,12 @@
             ok.disabled = true;
             try {
                 const r = await fetch("/api/history", { method: "DELETE", headers: { Authorization: "Bearer " + token() } });
-                if ((await r.json()).ok) { videos = []; history.replaceState(null, ""); modal.classList.remove("open"); render(); }
-            } catch (_) {}
+                const d = await r.json().catch(() => ({}));
+                if (r.ok && d.ok) { videos = []; history.replaceState(null, ""); modal.classList.remove("open"); render(); }
+                else alert(d.error || "Could not clear history. Please try again.");
+            } catch (_) {
+                alert("Network error. Could not clear history.");
+            }
             ok.disabled = false;
         });
     }

@@ -379,7 +379,7 @@
   // Ad dikhata hai aur server-verified coins laata hai. Ads off ho to coins nahi milte.
   async function watchAdForCoins() {
     await loadAdsScript();
-    if (!window.YTPAds) return { ok: false, error: "Ads abhi available nahi hain." };
+    if (!window.YTPAds) return { ok: false, error: "Ads are not available right now. Please try again later." };
     return await window.YTPAds.run("coins");
   }
 

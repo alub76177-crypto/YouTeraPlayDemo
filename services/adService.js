@@ -35,7 +35,7 @@ function ownerOf(req) {
 
 async function startSession(req, purpose) {
   if (!config.enabled) {
-    return { ok: false, status: 503, code: "ADS_DISABLED", error: "Ads abhi available nahi hain." };
+    return { ok: false, status: 503, code: "ADS_DISABLED", error: "Ads are not available right now. Please try again later." };
   }
   if (purpose !== "play" && purpose !== "coins") {
     return { ok: false, status: 400, error: "Invalid ad purpose" };
@@ -50,7 +50,7 @@ async function startSession(req, purpose) {
     [owner]
   );
   if (pend.rows[0].c >= 10) {
-    return { ok: false, status: 429, error: "Bahut zyada ad requests. Thodi der baad try karein." };
+    return { ok: false, status: 429, error: "Too many ad requests. Please try again in a moment." };
   }
   const nonce = crypto.randomBytes(24).toString("base64url");
   await pool.query(
@@ -62,7 +62,7 @@ async function startSession(req, purpose) {
 
 async function completeSession(req, nonce) {
   if (!config.enabled) {
-    return { ok: false, status: 503, code: "ADS_DISABLED", error: "Ads abhi available nahi hain." };
+    return { ok: false, status: 503, code: "ADS_DISABLED", error: "Ads are not available right now. Please try again later." };
   }
   nonce = String(nonce || "").trim();
   if (!nonce || nonce.length > 80) return { ok: false, status: 400, error: "Invalid ad session" };
@@ -81,21 +81,21 @@ async function completeSession(req, nonce) {
        FROM ad_sessions WHERE nonce = $1 AND owner = $2 FOR UPDATE`,
       [nonce, owner]
     );
-    if (!r.rowCount) return await fail({ ok: false, status: 404, code: "NO_SESSION", error: "Ad session nahi mila." });
+    if (!r.rowCount) return await fail({ ok: false, status: 404, code: "NO_SESSION", error: "Ad session not found. Please try again." });
 
     const s = r.rows[0];
     const age = Number(s.age_s || 0);
-    if (s.completed_at) return await fail({ ok: false, status: 409, code: "ALREADY_DONE", error: "Ye ad pehle hi use ho chuka hai." });
-    if (age > 900) return await fail({ ok: false, status: 410, code: "EXPIRED", error: "Ad session expire ho gaya. Dobara try karein." });
+    if (s.completed_at) return await fail({ ok: false, status: 409, code: "ALREADY_DONE", error: "This ad session has already been used." });
+    if (age > 900) return await fail({ ok: false, status: 410, code: "EXPIRED", error: "Ad session expired. Please try again." });
     if (age < config.minSeconds) {
       return await fail({
         ok: false, status: 409, code: "TOO_EARLY",
         wait_seconds: Math.ceil(config.minSeconds - age),
-        error: "Ad abhi poora nahi hua."
+        error: "Please finish watching the ad before continuing."
       });
     }
     if (config.verifyMode === "postback" && !s.postback_at) {
-      return await fail({ ok: false, status: 409, code: "WAIT_VERIFY", wait_seconds: 2, error: "Ad verify ho raha hai..." });
+      return await fail({ ok: false, status: 409, code: "WAIT_VERIFY", wait_seconds: 2, error: "Verifying ad..." });
     }
 
     if (s.purpose === "coins") {
@@ -112,7 +112,7 @@ async function completeSession(req, nonce) {
       if (cnt.rows[0].c >= config.coinDailyCap) {
         return await fail({
           ok: false, status: 429, code: "DAILY_CAP",
-          error: `Aaj ki ad-coin limit (${config.coinDailyCap}) poori ho gayi. Kal dobara try karein.`
+          error: `Daily ad coin limit (${config.coinDailyCap}) reached. Please try again tomorrow.`
         });
       }
       await client.query("UPDATE ad_sessions SET completed_at = NOW() WHERE nonce = $1", [nonce]);
