@@ -822,32 +822,22 @@
 
       updateProgress(true);
       const fname = safeFilename(info.title, q, rawExt);
-      const done = (text) => {
-        if (isShowing()) setMsg(text, "ok");
-        toast("Download complete");
-      };
-
       if (writable) {
         await writable.close();
         writable = null;
-        done("Saved " + fname + " (" + fmtMB(gotBytes) + ").");
       } else {
-        const mime = rawExt === "mp4" ? "video/mp4" : "video/mp2t";
-        const blob = new Blob(chunks, { type: mime });
-        const blobUrl = URL.createObjectURL(blob);
+        const blob = new Blob(chunks, { type: rawExt === "mp4" ? "video/mp4" : "video/mp2t" });
+        const obj = URL.createObjectURL(blob);
         const a = document.createElement("a");
-        a.href = blobUrl;
+        a.href = obj;
         a.download = fname;
         document.body.appendChild(a);
         a.click();
         a.remove();
-        setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
-        done(
-          rawExt === "ts"
-            ? "Saved " + fname + " (" + fmtMB(gotBytes) + "). Plays in VLC, MX Player, and most players."
-            : "Saved " + fname + " (" + fmtMB(gotBytes) + ")."
-        );
+        setTimeout(() => URL.revokeObjectURL(obj), 60000);
       }
+      if (isShowing()) setMsg("Download complete", "ok");
+      toast("Download complete");
     } catch (e) {
       if (writable) {
         try { await writable.abort(); } catch (_) {}
