@@ -6,28 +6,28 @@
       title: "Starter Pass",
       cost: 50,
       popular: false,
-      features: ["Ad-Free Experience", "Unlimited Video Plays", "Instant Activation"]
+      features: ["Ad-Free for 24 Hours", "Unlimited Video Plays", "Up to 480p Quality"]
     },
     weekly_7d: {
       duration: "7 DAYS",
       title: "Weekly Pro",
       cost: 350,
       popular: true,
-      features: ["Zero Ads for 7 Days", "Fast Priority Links", "HD Quality Streaming", "Direct Downloads Enabled"]
+      features: ["Zero Ads for 7 Days", "Unlimited Video Plays", "Full HD (up to 1080p)", "In-Browser Downloads (360p–1080p)"]
     },
     monthly_30d: {
       duration: "30 DAYS",
       title: "Monthly VIP",
       cost: 1200,
       popular: false,
-      features: ["30 Days Ad-Free", "VIP Priority Links", "Unlimited Video Plays", "Priority Telegram Support"]
+      features: ["30 Days Ad-Free", "Unlimited Video Plays", "Full HD (up to 1080p)", "In-Browser Downloads (360p–1080p)"]
     },
     ultra_90d: {
       duration: "90 DAYS",
       title: "Ultra Pass",
       cost: 3500,
       popular: false,
-      features: ["90 Days Ad-Free", "Ultimate Server Priority", "Fastest DL Speed"]
+      features: ["90 Days Ad-Free", "Unlimited Video Plays", "Full HD (up to 1080p)", "In-Browser Downloads (360p–1080p)"]
     }
   };
 
