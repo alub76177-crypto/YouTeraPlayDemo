@@ -118,7 +118,8 @@ async function fetchAllPlaylists(r, surl, cookie, expTs, qPref = null, domains =
 
   return {
     ok: false,
-    err: "Koi bhi quality/domain ka full playlist nahi mila."
+    code: "NO_PLAYLIST",
+    err: "This video cannot be streamed right now. Please try again later."
   };
 }
 

@@ -156,7 +156,7 @@ async function queryShortUrlInfo(domain, surl, cookie) {
 
 async function resolveShare(shareUrl, cookie, nameFilter = null, fsId = null, pwd = null) {
   const surl = surlOf(shareUrl);
-  if (!surl) return { data: null, err: "Share URL se surl nahi nikla" };
+  if (!surl) return { data: null, code: "INVALID_URL", err: "Invalid TeraBox share URL." };
 
   const parsed = new URL(shareUrl);
   let pass = pwd || parsed.searchParams.get("pwd");
@@ -178,7 +178,7 @@ async function resolveShare(shareUrl, cookie, nameFilter = null, fsId = null, pw
       v = await getJson(vUrl.replace(`&surl=${encodeURIComponent(surl)}`, `&surl=${encodeURIComponent(surl.slice(1))}`), cookie);
     }
     if (!v || v.errno !== 0 || !v.randsk) {
-      return { data: null, err: "Share password verify nahi hua" };
+      return { data: null, code: "INVALID_PASSWORD", err: "Wrong password for this link." };
     }
     cookie = (cookie ? cookie + "; " : "") + "BDCLND=" + v.randsk;
   }
@@ -188,7 +188,8 @@ async function resolveShare(shareUrl, cookie, nameFilter = null, fsId = null, pw
     winner = await Promise.any(domains.map((dom) => queryShortUrlInfo(dom, surl, cookie)));
   } catch (aggErr) {
     const firstMsg = aggErr?.errors?.[0]?.message || "shorturlinfo fail";
-    return { data: null, err: `TeraBox error (${firstMsg}) - share invalid ya cookie expire hai` };
+    logLine(`[ERROR] TeraBox shorturlinfo failed | surl=${surl} | reason=${firstMsg}`);
+    return { data: null, code: "RESOLVE_FAILED", err: "This link is invalid or expired, or the video has been removed." };
   }
 
   const { domain, info } = winner;
@@ -221,7 +222,7 @@ async function resolveShare(shareUrl, cookie, nameFilter = null, fsId = null, pw
   }
 
   if (!picked) {
-    return { data: null, err: "Share me koi file nahi mili" };
+    return { data: null, code: "NO_FILE", err: "No video was found in this link." };
   }
 
   logLine(`resolved @${domain} | file=${String(picked.server_filename || "").slice(0, 35)}`);

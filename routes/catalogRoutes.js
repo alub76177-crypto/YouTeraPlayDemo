@@ -57,14 +57,14 @@ router.get("/files", async (req, res) => {
   if (!url || !validShareUrl(url)) {
     return res.status(400).json({ ok: false, error: "Invalid TeraBox URL" });
   }
-  let data, err;
+  let data, err, code;
   try {
-    ({ data, err } = await resolveShare(url, cookieHeader()));
+    ({ data, err, code } = await resolveShare(url, cookieHeader()));
   } catch (e) {
     logLine(`FILES error: ${e.message}`);
     return res.status(500).json({ ok: false, error: "Unable to read this link" });
   }
-  if (!data) return res.status(400).json({ ok: false, error: err });
+  if (!data) return res.status(400).json({ ok: false, ...(code ? { code } : {}), error: err });
 
   const files = (data.list || [])
     .filter((o) => o && typeof o === "object" && String(o.isdir || "0") !== "1")

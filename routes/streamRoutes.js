@@ -58,7 +58,7 @@ async function handleCreateInner(req, res, ctx) {
   // Full block: har tarah se band. Normal block: sirf public_id (public/history/bookmark) wala play band.
   const known = await lookupVideo(surl);
   if (known && (known.is_blocked || (known.is_hidden && surl.startsWith("yt_")))) {
-    return res.status(451).json({ ok: false, code: "BLOCKED", error: "Ye video hata diya gaya hai." });
+    return res.status(451).json({ ok: false, code: "BLOCKED", error: "This video has been removed." });
   }
   if (surl.startsWith("yt_")) {
     if (!known || !known.share_url) return res.status(404).json({ ok: false, error: "Video not found" });
@@ -89,7 +89,7 @@ async function handleCreateInner(req, res, ctx) {
           used: quota.used,
           limit: quota.limit,
           ad_min_seconds: ads.config.minSeconds,
-          error: "Limit khatam. Video chalane ke liye ek ad dekhna hoga."
+          error: "Play limit reached. Please watch a short ad to play this video."
         });
       }
       ctx.passId = passNonce;
@@ -103,7 +103,7 @@ async function handleCreateInner(req, res, ctx) {
         reset_in_seconds: quota.reset_in_seconds,
         error: quota.role === "guest"
           ? "Guest limit reached. Please login for more plays."
-          : "Too many requests, please try again later."
+          : "Play limit reached. Please try again after the 6-hour reset."
       });
     }
   } else if (rsv.state.charged) {
@@ -117,7 +117,7 @@ async function handleCreateInner(req, res, ctx) {
     [surl.replace(/^1/, "")]
   );
   if (blockedAlias.rowCount) {
-    return res.status(451).json({ ok: false, code: "BLOCKED", error: "Ye video hata diya gaya hai." });
+    return res.status(451).json({ ok: false, code: "BLOCKED", error: "This video has been removed." });
   }
 
   const base = baseUrlOf(req);
@@ -140,7 +140,7 @@ async function handleCreateInner(req, res, ctx) {
 
     const cached = existingRes.rows[0];
     if (cached && cached.pwd_hash && !pwdHash) {
-      return res.status(403).json({ ok: false, code: "PASSWORD_REQUIRED", error: "Is link ka password chahiye (link ke saath ?pwd=... lagayein)." });
+      return res.status(403).json({ ok: false, code: "PASSWORD_REQUIRED", error: "This link is password protected. Add ?pwd=PASSWORD to the end of the link." });
     }
     // Password alag ho to cache nahi, TeraBox se dobara verify hoga
     if (cached && (!cached.pwd_hash || cached.pwd_hash === pwdHash)) {
@@ -184,7 +184,7 @@ async function handleCreateInner(req, res, ctx) {
         outQuality = existing.default_quality || "";
       }
       if (!playTok) {
-        return res.status(403).json({ ok: false, code: "HD_ONLY", error: "Is video ka SD version available nahi hai." });
+        return res.status(403).json({ ok: false, code: "HD_ONLY", error: "This video is only available in HD (premium)." });
       }
 
       logLine(`[CACHED URL] surl=${surl} | file="${existing.title || surl}" | rem=${rem}s`);
@@ -217,7 +217,7 @@ async function handleCreateInner(req, res, ctx) {
     const cookie = cookieHeader();
     if (!cookie) {
       logLine(`[ERROR] TERABOX_COOKIE missing for surl=${surl}`);
-      return res.status(400).json({ ok: false, error: "TERABOX_COOKIE missing" });
+      return res.status(503).json({ ok: false, code: "SERVICE_UNAVAILABLE", error: "Streaming is temporarily unavailable. Please try again later." });
     }
 
     const t0 = Date.now();
@@ -225,10 +225,10 @@ async function handleCreateInner(req, res, ctx) {
     // already-loaded playlist ka playback cache expire hone ke baad bhi na toote).
     const expTs = Math.floor(t0 / 1000) + PLAYLIST_TTL;
 
-    const { data, err } = await resolveShare(url, cookie, nameFilter, fsId, pwd);
+    const { data, err, code } = await resolveShare(url, cookie, nameFilter, fsId, pwd);
     if (!data) {
-      logLine(`[ERROR] Resolve failed | surl=${surl} | reason=${err}`);
-      return res.status(400).json({ ok: false, error: err });
+      logLine(`[ERROR] Resolve failed | surl=${surl} | code=${code || "UNKNOWN"} | reason=${err}`);
+      return res.status(400).json({ ok: false, ...(code ? { code } : {}), error: err });
     }
 
     const doms = [
@@ -241,8 +241,8 @@ async function handleCreateInner(req, res, ctx) {
     ]);
 
     if (!pl.ok) {
-      logLine(`[ERROR] Playlist failed | surl=${surl} | file="${data.picked?.server_filename || ""}" | reason=${pl.err}`);
-      return res.status(400).json({ ok: false, error: pl.err });
+      logLine(`[ERROR] Playlist failed | surl=${surl} | file="${data.picked?.server_filename || ""}" | code=${pl.code || "UNKNOWN"} | reason=${pl.err}`);
+      return res.status(400).json({ ok: false, ...(pl.code ? { code: pl.code } : {}), error: pl.err });
     }
 
     const fileName = String(data.picked.server_filename || "video");
@@ -370,7 +370,7 @@ async function handleCreateInner(req, res, ctx) {
       outQuality = pl.defaultQuality || "";
     }
     if (!playTok) {
-      return res.status(403).json({ ok: false, code: "HD_ONLY", error: "Is video ka SD version available nahi hai." });
+      return res.status(403).json({ ok: false, code: "HD_ONLY", error: "This video is only available in HD (premium)." });
     }
 
     return res.json({
@@ -452,13 +452,13 @@ router.get("/download", async (req, res) => {
   const _dlUser = decodeBearerUser(req);
   const _dlEnt = await getUserEntitlementsById(_dlUser && _dlUser.id);
   if (!_dlEnt.downloadsUnlocked) {
-    return res.status(403).json({ ok: false, code: "PREMIUM_REQUIRED", error: "Download ke liye All-Access premium chahiye." });
+    return res.status(403).json({ ok: false, code: "PREMIUM_REQUIRED", error: "All-Access premium is required to download videos." });
   }
 
   try {
     const video = await lookupVideo(surl);
     if (video && (video.is_blocked || (video.is_hidden && surl.startsWith("yt_")))) {
-      return res.status(451).json({ ok: false, code: "BLOCKED", error: "Ye video hata diya gaya hai." });
+      return res.status(451).json({ ok: false, code: "BLOCKED", error: "This video has been removed." });
     }
     if (video) surl = video.surl;
     const { rows } = await pool.query(

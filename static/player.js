@@ -119,16 +119,17 @@ function friendlyError(status, data) {
     const raw = String(data.error || "");
     if (code === "BLOCKED" || /video not found/i.test(raw)) return "This video has been removed.";
     if (code === "PASSWORD_REQUIRED") return "This link is password protected. Add ?pwd=PASSWORD to the end of the link.";
-    if (/password verify/i.test(raw)) return "Wrong password for this link.";
+    if (code === "INVALID_PASSWORD" || /password verify/i.test(raw)) return "Wrong password for this link.";
     if (code === "QUOTA_EXCEEDED") return data.role === "guest"
         ? "Guest play limit reached. Please log in to watch more."
         : "Play limit reached. Please try again after the 6-hour reset.";
     if (code === "RATE_LIMITED" || status === 429) return "Too many requests. Please wait a moment and try again.";
     if (code === "HD_ONLY") return "This video is only available in HD (premium).";
-    if (/invalid (terabox )?share url/i.test(raw)) return "Invalid URL. Please paste a valid TeraBox share link.";
-    if (/koi file nahi/i.test(raw)) return "No video was found in this link.";
-    if (/terabox error/i.test(raw)) return "This link is invalid or expired, or the video has been removed.";
-    if (/playlist nahi/i.test(raw)) return "This video cannot be streamed right now. Please try again later.";
+    if (code === "INVALID_URL" || /invalid (terabox )?share url/i.test(raw)) return "Invalid URL. Please paste a valid TeraBox share link.";
+    if (code === "NO_FILE" || /koi file nahi/i.test(raw)) return "No video was found in this link.";
+    if (code === "RESOLVE_FAILED" || /terabox error/i.test(raw)) return "This link is invalid or expired, or the video has been removed.";
+    if (code === "NO_PLAYLIST" || /playlist nahi/i.test(raw)) return "This video cannot be streamed right now. Please try again later.";
+    if (code === "SERVICE_UNAVAILABLE") return "Streaming is temporarily unavailable. Please try again later.";
     if (status >= 500 || /cookie/i.test(raw)) return "Server error. Please try again later.";
     return "Unable to play this video. Please try again.";
 }
