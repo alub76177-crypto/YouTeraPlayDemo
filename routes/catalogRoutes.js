@@ -1,7 +1,7 @@
 const express = require("express");
 const { pool } = require("../db/pool");
 const { cookieHeader } = require("../config/env");
-const { logLine, validShareUrl, baseUrlOf, listPlayInfo } = require("../utils/helpers");
+const { logLine, validShareUrl, surlOf, baseUrlOf, listPlayInfo } = require("../utils/helpers");
 const { resolveShare } = require("../services/terabox");
 const { getListAccess } = require("../services/quotaService");
 const { getBearerUser } = require("../utils/auth");
@@ -59,6 +59,17 @@ router.get("/files", async (req, res) => {
   }
   let data, err, code;
   try {
+    // Sirf FULL block wale link ki file list band (normal block me direct link chalta rehta hai)
+    const surl = surlOf(url);
+    if (surl) {
+      const blocked = await pool.query(
+        "SELECT 1 FROM thumbnails WHERE is_blocked AND regexp_replace(surl, '^1', '') = $1 LIMIT 1",
+        [surl.replace(/^1/, "")]
+      );
+      if (blocked.rowCount) {
+        return res.status(451).json({ ok: false, code: "BLOCKED", error: "This video has been removed." });
+      }
+    }
     ({ data, err, code } = await resolveShare(url, cookieHeader()));
   } catch (e) {
     logLine(`FILES error: ${e.message}`);
