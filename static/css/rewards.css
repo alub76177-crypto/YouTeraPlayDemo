@@ -697,7 +697,7 @@
             padding: 0;
             display: flex;
             flex-direction: column;
-            gap: 4px;
+            gap: 6px;
             font-size: 0.75rem;
             font-weight: 500;
             color: #cbd5e1;
@@ -707,17 +707,23 @@
         }
         .plan-features li {
             display: flex;
-            align-items: center;
-            gap: 4px;
-            line-height: 1.25;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            align-items: flex-start;
+            gap: 5px;
+            line-height: 1.3;
+            white-space: normal;
+            overflow: visible;
+            text-overflow: clip;
+            overflow-wrap: break-word;
+        }
+        .plan-features li > span:last-child {
+            min-width: 0;
+            flex: 1;
         }
         .plan-check {
             color: #22c55e;
             font-weight: 800;
             flex-shrink: 0;
+            line-height: 1.3;
         }
         .plan-redeem-btn {
             width: 100%;
@@ -782,7 +788,7 @@
         }
         .reward-expiry-value {
             margin-top: 3px;
-            font-size: 0.92rem;
+            font-size: 0.84rem;
             font-weight: 800;
             color: #f8fafc;
             line-height: 1.15;
@@ -798,10 +804,58 @@
             background: #fef3c7;
             border-color: #f59e0b;
         }
+        .reward-next-plan-bar {
+            position: relative;
+            z-index: 2;
+            margin-top: 10px;
+            max-width: 100%;
+            display: inline-flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 6px 12px;
+            border-radius: 999px;
+            background: rgba(139, 92, 246, 0.16);
+            border: 1px solid rgba(167, 139, 250, 0.4);
+            text-align: center;
+        }
+        .reward-next-plan-bar[hidden] {
+            display: none;
+        }
+        .reward-next-plan-pill {
+            font-size: 0.62rem;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+            padding: 2px 7px;
+            border-radius: 999px;
+            background: linear-gradient(135deg, #8b5cf6, #6d28d9);
+            color: #ffffff;
+            white-space: nowrap;
+        }
+        .reward-next-plan-text {
+            font-size: 0.74rem;
+            font-weight: 600;
+            color: #e9d5ff;
+            line-height: 1.25;
+        }
+        body.light-theme .reward-next-plan-bar {
+            background: #f5f3ff;
+            border-color: #c4b5fd;
+        }
+        body.light-theme .reward-next-plan-text {
+            color: #4c1d95;
+        }
+        @media (max-width: 520px) {
+            .reward-expiry-box { right: 0; max-width: 36vw; }
+            .reward-expiry-value { font-size: 0.72rem; padding: 3px 6px; letter-spacing: -0.2px; }
+        }
         @media (max-width: 360px) {
-            .reward-expiry-box { right: 10px; }
+            .reward-expiry-box { right: 0; max-width: 37vw; }
             .reward-expiry-label { font-size: 0.62rem; }
-            .reward-expiry-value { font-size: 0.8rem; padding: 2px 6px; }
+            .reward-expiry-value { font-size: 0.65rem; padding: 2px 5px; letter-spacing: -0.25px; }
+            .reward-next-plan-bar { border-radius: 12px; padding: 5px 10px; }
+            .reward-next-plan-text { font-size: 0.7rem; }
         }
 
         /* Premium Avatar Golden Circle + Crown Badge */

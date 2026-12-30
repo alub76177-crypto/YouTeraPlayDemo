@@ -38,8 +38,11 @@
     collectedDays: [],
     canClaim: false,
     nextClaimInSeconds: 0,
+    tier: "free",
     premiumPlan: null,
-    premiumUntil: null
+    premiumUntil: null,
+    allAccessUntil: null,
+    starterUntil: null
   };
   let busy = false;
   let selectedPlanKey = "";
@@ -118,25 +121,85 @@
     }
   }
 
+  let lastTransitionSyncMs = 0;
+
+  function formatQueuedDuration(ms) {
+    const totalMin = Math.max(1, Math.round(ms / 60000));
+    const days = Math.floor(totalMin / 1440);
+    const hrs = Math.floor((totalMin % 1440) / 60);
+    const mins = totalMin % 60;
+    if (days === 1 && hrs === 0 && mins === 0) return "24H";
+    const parts = [];
+    if (days > 0) parts.push(days + "D");
+    if (hrs > 0) parts.push(pad2(hrs) + "H");
+    if (mins > 0) parts.push(pad2(mins) + "M");
+    return parts.join(" : ") || "1M";
+  }
+
   function updateExpiryDisplay() {
     const box = document.getElementById("rewardExpiryBox");
     const labelEl = document.getElementById("rewardExpiryLabel");
     const valEl = document.getElementById("rewardExpiryValue");
+    const nextBar = document.getElementById("rewardNextPlanBar");
+    const nextText = document.getElementById("rewardNextPlanText");
     if (!box || !labelEl || !valEl) return;
 
-    const untilMs = rewardState.loggedIn && rewardState.premiumUntil
-      ? new Date(rewardState.premiumUntil).getTime()
-      : 0;
-    const diffMs = untilMs - Date.now();
-
-    if (!untilMs || diffMs <= 0) {
+    if (!rewardState.loggedIn) {
       box.classList.remove("is-visible");
+      if (nextBar) nextBar.hidden = true;
+      applyPremiumAvatarBadge(false);
+      return;
+    }
+
+    const now = Date.now();
+    const allAccessMs = rewardState.allAccessUntil ? new Date(rewardState.allAccessUntil).getTime() : 0;
+    const starterMs = rewardState.starterUntil ? new Date(rewardState.starterUntil).getTime() : 0;
+    const legacyMs = rewardState.premiumUntil ? new Date(rewardState.premiumUntil).getTime() : 0;
+
+    let activeUntilMs = 0;
+    let activePlanName = rewardState.premiumPlan || "current plan";
+    let queuedDurationMs = 0;
+
+    if (allAccessMs > now) {
+      activeUntilMs = allAccessMs;
+      activePlanName = rewardState.premiumPlan && rewardState.premiumPlan !== "Starter Pass"
+        ? rewardState.premiumPlan
+        : "current plan";
+      if (starterMs > allAccessMs) {
+        queuedDurationMs = starterMs - allAccessMs;
+      }
+    } else if (starterMs > now) {
+      activeUntilMs = starterMs;
+      activePlanName = "Starter Pass";
+      if (rewardState.tier === "all_access" && allAccessMs > 0 && lastTransitionSyncMs !== allAccessMs) {
+        lastTransitionSyncMs = allAccessMs;
+        syncRewardState();
+      }
+    } else if (!allAccessMs && !starterMs && legacyMs > now) {
+      activeUntilMs = legacyMs;
+    }
+
+    const diffMs = activeUntilMs - now;
+
+    if (!activeUntilMs || diffMs <= 0) {
+      box.classList.remove("is-visible");
+      if (nextBar) nextBar.hidden = true;
       applyPremiumAvatarBadge(false);
       return;
     }
 
     box.classList.add("is-visible");
     applyPremiumAvatarBadge(true);
+
+    if (nextBar && nextText) {
+      if (queuedDurationMs > 0) {
+        nextText.textContent =
+          "Starter Pass (" + formatQueuedDuration(queuedDurationMs) + ") · Starts after " + activePlanName + " ends";
+        nextBar.hidden = false;
+      } else {
+        nextBar.hidden = true;
+      }
+    }
 
     const totalSec = Math.floor(diffMs / 1000);
     const twentyFourHoursSec = 24 * 3600;
@@ -152,7 +215,7 @@
       const hrs = Math.floor((totalSec % 86400) / 3600);
       const mins = Math.floor((totalSec % 3600) / 60);
       labelEl.textContent = "Expires In";
-      valEl.textContent = days + "d " + pad2(hrs) + " : " + pad2(mins);
+      valEl.textContent = days + "D : " + pad2(hrs) + "H : " + pad2(mins) + "M";
     }
   }
 
@@ -285,10 +348,16 @@
         .join("");
     }
     if (noteEl) {
-      const hasActive = rewardState.premiumUntil && new Date(rewardState.premiumUntil).getTime() > Date.now();
-      noteEl.textContent = hasActive
-        ? "You already have an active pass — this duration will be added to your current timer."
-        : "Your pass activates immediately after clicking Redeem.";
+      const nowMs = Date.now();
+      const hasAllAccess = rewardState.allAccessUntil && new Date(rewardState.allAccessUntil).getTime() > nowMs;
+      const hasActive = hasAllAccess || (rewardState.premiumUntil && new Date(rewardState.premiumUntil).getTime() > nowMs);
+      if (planKey === "starter_24h" && hasAllAccess) {
+        noteEl.textContent = "You have an active All-Access pass — Starter Pass will be queued as your Next Plan and start after it ends.";
+      } else {
+        noteEl.textContent = hasActive
+          ? "You already have an active pass — this duration will be added to your current timer."
+          : "Your pass activates immediately after clicking Redeem.";
+      }
     }
     if (confirmBtn) {
       confirmBtn.disabled = false;
@@ -475,8 +544,11 @@
       }
 
       rewardState.coins = data.coins;
-      rewardState.premiumPlan = data.premiumPlan;
-      rewardState.premiumUntil = data.premiumUntil;
+      rewardState.tier = data.tier || "free";
+      rewardState.premiumPlan = data.premiumPlan || null;
+      rewardState.premiumUntil = data.premiumUntil || null;
+      rewardState.allAccessUntil = data.allAccessUntil || null;
+      rewardState.starterUntil = data.starterUntil || null;
       closePlanModal();
       renderUI();
       playCrownToAvatarAnimation();
@@ -542,8 +614,11 @@
           collectedDays: [],
           canClaim: false,
           nextClaimInSeconds: 0,
+          tier: "free",
           premiumPlan: null,
-          premiumUntil: null
+          premiumUntil: null,
+          allAccessUntil: null,
+          starterUntil: null
         };
         renderUI();
       });
