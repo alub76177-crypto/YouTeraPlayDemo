@@ -3,6 +3,11 @@ const { DATABASE_URL } = require("../config/env");
 
 const pool = new Pool({ connectionString: DATABASE_URL });
 
+// Idle connection toote (DB restart / network) to server crash na ho; pool naya connection bana leta hai
+pool.on("error", (err) => {
+  console.error("PostgreSQL idle connection error:", err.message);
+});
+
 async function initDb() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
