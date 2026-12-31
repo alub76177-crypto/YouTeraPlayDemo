@@ -21,10 +21,22 @@
     if (returnTo) try { handoff = JSON.parse(sessionStorage.getItem("ytp_handoff")); } catch (_) {}
 
     /* ---------- State ---------- */
+    const PAGE_SIZE = 24;
     let videos = [];
+    let seenIds = new Set();
+    let offset = 0;
+    let hasMore = true;
+    let loadingMore = false;
+    let loadMoreErr = false;
+    let emptyStreak = 0;
+    let feedSeed = "";
+    let reqGen = 0;
+    let activeCtrl = null;
     let current = null;      // surl of the video being played
     let query = "";
     let status = "loading";  // loading | ready | error
+
+    const newSeed = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
     /* ---------- Helpers ---------- */
     const el = (tag, cls, text) => {
@@ -33,6 +45,11 @@
         if (text != null) n.textContent = text;
         return n;
     };
+    const feedMore = el("div", "feed-more");
+    feedMore.hidden = true;
+    const feedSentinel = el("div", "feed-sentinel");
+    feedSentinel.setAttribute("aria-hidden", "true");
+    if (grid.parentNode) grid.parentNode.append(feedMore, feedSentinel);
     const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
     function fmtDuration(s) {
@@ -217,26 +234,37 @@
     function syncChips() {
         chips.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c.dataset.filter === chip)));
     }
-    function resetFilters() { chip = null; syncChips(); render(); }
+    function resetFilters() { chip = null; syncChips(); feed.scrollTop = 0; load(); }
     chips.addEventListener("click", (e) => {
         const c = e.target.closest(".chip");
         if (!c) return;
         chip = chip === c.dataset.filter ? null : c.dataset.filter;
         syncChips();
-        render();
         feed.scrollTop = 0;
+        load();
     });
-
-    function isToday(iso) {
-        if (!iso) return false;
-        const d = new Date(iso);
-        if (Number.isNaN(d.getTime())) return false;
-        const now = new Date();
-        return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
-    }
 
     const byViews = (a, b) => (Number(b.views || 0) - Number(a.views || 0)) || byDate(a, b);
     const byDate = (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0);
+
+    function updateFeedMore() {
+        if (status !== "ready" || (!loadingMore && !loadMoreErr)) {
+            feedMore.hidden = true;
+            feedMore.replaceChildren();
+            return;
+        }
+        feedMore.hidden = false;
+        if (loadingMore) {
+            const sp = el("span", "feed-spinner");
+            sp.setAttribute("aria-hidden", "true");
+            feedMore.replaceChildren(sp, document.createTextNode("Loading more videos..."));
+        } else {
+            const btn = el("button", "feed-retry", "Retry");
+            btn.type = "button";
+            btn.addEventListener("click", () => loadMore());
+            feedMore.replaceChildren(document.createTextNode("Couldn't load more videos. "), btn);
+        }
+    }
 
     function visibleVideos() {
         const cur = current && byId(current);
@@ -246,29 +274,24 @@
                 .map((v, i) => ({ v, i, s: relatedScore(cur, v) }))
                 .sort((x, y) => (y.s - x.s) || (x.i - y.i)).map((x) => x.v);
         }
-        const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
-        const text = (v) => (v.title + " " + cleanTitle(v.title)).toLowerCase();
-        let list = videos.filter((v) => tokens.every((t) => text(v).includes(t)));
-        if (chip === "indian" || chip === "desi") list = list.filter((v) => new RegExp("\\b" + chip + "\\b").test(text(v)));
-        if (chip === "today") list = list.filter((v) => isToday(v.last_viewed_at));
-        if (chip === "newest") list.sort(byDate);
-        else if (chip === "popular" || chip === "today") list.sort(byViews);
-        return list;                          // no chip: server order
+        return videos; // filtered, searched, and shuffled/sorted on server
     }
 
     function render() {
         sectionTitle.hidden = !current;
-        if (status === "loading") return showSkeleton();
-        if (status === "error") return showState("Couldn't load videos", "Check your connection and try again.", "Retry", load);
+        if (status === "loading") { updateFeedMore(); return showSkeleton(); }
+        if (status === "error") { updateFeedMore(); return showState("Couldn't load videos", "Check your connection and try again.", "Retry", load); }
         const list = visibleVideos();
         if (!list.length) {
+            updateFeedMore();
             if (current) return showState("No more videos", "You've seen everything for now.");
             if (query) return showState("No results", `Nothing matched “${query}”.`, "Clear search", clearSearch);
-            if (!videos.length) return showState("No public videos yet", "Play a TeraBox link from Home to get started.", "Go to Home", "/");
-            return showState("No videos here", "Nothing matches this filter yet.", "Show all videos", resetFilters);
+            if (chip) return showState("No videos here", "Nothing matches this filter yet.", "Show all videos", resetFilters);
+            return showState("No public videos yet", "Play a TeraBox link from Home to get started.", "Go to Home", "/");
         }
         stateBox.hidden = true;
         grid.replaceChildren(...list.map(buildCard));
+        updateFeedMore();
     }
 
     /* ---------- Keep the real title; player.js would replace it with the URL's file name ---------- */
@@ -465,15 +488,17 @@
     /* ---------- Search ---------- */
     let timer = null;
     function applyQuery(value) {
-        query = value.trim();
+        const nextQ = value.trim();
         clearBtn.hidden = !qInput.value;
-        if (status === "ready") { render(); feed.scrollTop = 0; }
+        if (nextQ === query && status === "ready") return;
+        query = nextQ;
+        if (status === "ready") { feed.scrollTop = 0; load(); }
     }
     function clearSearch() { qInput.value = ""; applyQuery(""); qInput.focus(); }
     qInput.addEventListener("input", () => {
         clearBtn.hidden = !qInput.value;
         clearTimeout(timer);
-        timer = setTimeout(() => applyQuery(qInput.value), 120);
+        timer = setTimeout(() => applyQuery(qInput.value), 250);
     });
     qInput.addEventListener("keydown", (e) => {
         e.stopPropagation();
@@ -507,28 +532,178 @@
         if (e.key === "/" && !/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) { e.preventDefault(); qInput.focus(); }
     });
 
-    /* ---------- Data ---------- */
-    async function load() {
-        status = "loading";
-        render();
+    /* ---------- Data & Infinite Scroll ---------- */
+    function buildApiUrl(pageOffset) {
+        const params = new URLSearchParams();
+        params.set("limit", String(PAGE_SIZE));
+        params.set("offset", String(pageOffset));
+        if (chip) params.set("filter", chip);
+        if (query) params.set("q", query);
+        if (!chip && !query) {
+            if (!feedSeed) feedSeed = newSeed();
+            params.set("seed", feedSeed);
+        }
+        if (chip === "today") {
+            const start = new Date();
+            start.setHours(0, 0, 0, 0);
+            const end = new Date(start);
+            end.setDate(end.getDate() + 1);
+            params.set("todayStart", start.toISOString());
+            params.set("todayEnd", end.toISOString());
+        }
+        return "/api/public?" + params.toString();
+    }
+
+    function maybeFillFeed() {
+        if (status !== "ready" || loadingMore || loadMoreErr || !hasMore) return;
+        const rect = feedSentinel.getBoundingClientRect();
+        const feedRect = feed.getBoundingClientRect();
+        if (rect.top <= Math.max(window.innerHeight, feedRect.bottom) + 500) {
+            loadMore();
+        }
+    }
+
+    async function loadMore() {
+        if (status !== "ready" || loadingMore || !hasMore) return;
+        const myGen = reqGen;
+        const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+        activeCtrl = ctrl;
+        loadingMore = true;
+        loadMoreErr = false;
+        updateFeedMore();
+        let gotNew = false;
         try {
-            const res = await fetch("/api/public", { headers: { Accept: "application/json" } });
+            const res = await fetch(buildApiUrl(offset), {
+                headers: { Accept: "application/json" },
+                ...(ctrl ? { signal: ctrl.signal } : {})
+            });
             if (!res.ok) throw new Error("HTTP " + res.status);
             const data = await res.json();
             if (!data.ok) throw new Error("API error");
-            videos = Array.isArray(data.videos) ? data.videos : [];
+            if (myGen !== reqGen) return;
+            const raw = Array.isArray(data.videos) ? data.videos : [];
+            offset += raw.length;
+            hasMore = Boolean(data.hasMore) && raw.length > 0;
+            const fresh = [];
+            for (const v of raw) {
+                if (!v || !v.surl || seenIds.has(v.surl)) continue;
+                seenIds.add(v.surl);
+                videos.push(v);
+                fresh.push(v);
+            }
+            if (fresh.length) {
+                gotNew = true;
+                emptyStreak = 0;
+                idfCache = null;
+                const cur = current && byId(current);
+                const toAppend = cur
+                    ? fresh.filter((v) => v.surl !== current).sort(byViews)
+                        .map((v, i) => ({ v, i, s: relatedScore(cur, v) }))
+                        .sort((x, y) => (y.s - x.s) || (x.i - y.i)).map((x) => x.v)
+                    : fresh;
+                if (toAppend.length) {
+                    stateBox.hidden = true;
+                    grid.append(...toAppend.map(buildCard));
+                }
+            } else if (hasMore) {
+                emptyStreak += 1;
+            }
+        } catch (_) {
+            if (myGen !== reqGen) return;
+            loadMoreErr = true;
+        } finally {
+            if (myGen === reqGen) {
+                loadingMore = false;
+                updateFeedMore();
+                if (!loadMoreErr && hasMore && (gotNew || emptyStreak < 3)) {
+                    requestAnimationFrame(maybeFillFeed);
+                }
+            }
+        }
+    }
+
+    let scrollRaf = 0;
+    function onFeedScroll() {
+        if (scrollRaf) return;
+        scrollRaf = requestAnimationFrame(() => {
+            scrollRaf = 0;
+            maybeFillFeed();
+        });
+    }
+
+    function initInfiniteScroll() {
+        if ("IntersectionObserver" in window) {
+            const io = new IntersectionObserver((entries) => {
+                if (entries.some((e) => e.isIntersecting)) maybeFillFeed();
+            }, { root: feed, rootMargin: "0px 0px 500px 0px" });
+            io.observe(feedSentinel);
+        }
+        feed.addEventListener("scroll", onFeedScroll, { passive: true });
+        page.addEventListener("scroll", onFeedScroll, { passive: true });
+        window.addEventListener("resize", onFeedScroll, { passive: true });
+    }
+
+    async function load() {
+        if (activeCtrl) { try { activeCtrl.abort(); } catch (_) {} activeCtrl = null; }
+        const myGen = ++reqGen;
+        const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+        activeCtrl = ctrl;
+        videos = [];
+        seenIds = new Set();
+        offset = 0;
+        hasMore = true;
+        loadingMore = false;
+        loadMoreErr = false;
+        emptyStreak = 0;
+        idfCache = null;
+        feedSeed = (!chip && !query) ? newSeed() : "";
+        status = "loading";
+        render();
+        try {
+            const res = await fetch(buildApiUrl(0), {
+                headers: { Accept: "application/json" },
+                ...(ctrl ? { signal: ctrl.signal } : {})
+            });
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            const data = await res.json();
+            if (!data.ok) throw new Error("API error");
+            if (myGen !== reqGen) return;
+            if (data.seed && !feedSeed) feedSeed = data.seed;
+            const raw = Array.isArray(data.videos) ? data.videos : [];
+            offset = raw.length;
+            hasMore = Boolean(data.hasMore) && raw.length > 0;
+            for (const v of raw) {
+                if (!v || !v.surl || seenIds.has(v.surl)) continue;
+                seenIds.add(v.surl);
+                videos.push(v);
+            }
             idfCache = null;
             status = "ready";
         } catch (_) {
+            if (myGen !== reqGen) return;
             status = "error";
         }
         render();
         if (status === "ready" && !current) {
             const wanted = new URLSearchParams(location.search).get("v");
-            if (returnTo && handoff && handoff.video && handoff.video.surl === wanted && !byId(wanted)) {
-                extra = handoff.video;
-                extra._tok = titleTokens(extra.title);
+            if (wanted && !byId(wanted)) {
+                if (returnTo && handoff && handoff.video && handoff.video.surl === wanted) {
+                    extra = handoff.video;
+                    extra._tok = titleTokens(extra.title);
+                } else {
+                    try {
+                        const r1 = await fetch("/api/public?surl=" + encodeURIComponent(wanted), { headers: { Accept: "application/json" } });
+                        if (r1.ok) {
+                            const d1 = await r1.json();
+                            if (d1 && d1.ok && Array.isArray(d1.videos) && d1.videos[0]) {
+                                extra = d1.videos[0];
+                                extra._tok = titleTokens(extra.title);
+                            }
+                        }
+                    } catch (_) {}
+                }
             }
+            if (myGen !== reqGen) return;
             const v = wanted && byId(wanted);
             if (v) {
                 // player.js must be loaded before a shared link can start playing
@@ -540,6 +715,7 @@
                 play(v, Boolean(returnTo));
             }
         }
+        if (status === "ready") requestAnimationFrame(maybeFillFeed);
     }
     /* ---------- Watch screen controls ---------- */
     backBtn.addEventListener("click", () => {
@@ -593,6 +769,7 @@
         });
     });
 
+    initInfiniteScroll();
     loadBookmarkIds().then(() => { load(); });
     window.addEventListener("storage", () => { loadBookmarkIds().then(() => { if (typeof render === "function") render(); }); });
 })();
