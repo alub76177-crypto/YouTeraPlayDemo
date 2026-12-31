@@ -1,7 +1,7 @@
 {
-  "name": "youteraplay2",
+  "name": "youteraplay",
   "version": "2.0.0",
-  "description": "YouTeraPlay2 - TeraBox streaming web app with signed stream links, atomic quotas and hardened auth",
+  "description": "YouTeraPlay - TeraBox streaming web app with signed stream links, atomic quotas and hardened auth",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
