@@ -691,6 +691,50 @@
             object-fit: contain;
             flex-shrink: 0;
         }
+        .plan-price-row.has-discount {
+            display: flex;
+            flex-wrap: nowrap;
+            align-items: baseline;
+            gap: 7px;
+            margin-bottom: 10px;
+            white-space: nowrap;
+        }
+        .plan-price-old {
+            font-size: 0.78rem;
+            font-weight: 500;
+            color: #94a3b8;
+            text-decoration: line-through;
+            text-decoration-thickness: 1.5px;
+            line-height: 1.1;
+            white-space: nowrap;
+        }
+        body.light-theme .plan-price-old {
+            color: #64748b;
+        }
+        .plan-price-new {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            font-size: 1.08rem;
+            font-weight: 800;
+            color: #f8fafc;
+            line-height: 1.1;
+            white-space: nowrap;
+        }
+        body.light-theme .plan-price-new {
+            color: #0f172a;
+        }
+        .plan-price-off {
+            font-size: 0.9rem;
+            font-weight: 800;
+            letter-spacing: 0.2px;
+            line-height: 1.1;
+            color: #fbbf24;
+            white-space: nowrap;
+        }
+        body.light-theme .plan-price-off {
+            color: #b45309;
+        }
         .plan-features {
             list-style: none;
             margin: 0 0 12px;
@@ -753,12 +797,33 @@
         .plan-redeem-btn:active {
             transform: scale(0.97);
         }
+        .plan-redeem-btn,
+        .plan-redeem-btn > span {
+            white-space: nowrap;
+        }
+        @media (max-width: 500px) {
+            .redeem-grid { gap: 8px; }
+            .redeem-card { padding: 12px 9px 11px; }
+            .plan-price-row.has-discount { gap: 4px; }
+            .plan-price-old { font-size: 0.66rem; }
+            .plan-price-new { font-size: 0.92rem; gap: 2px; }
+            .plan-price-new .plan-price-coin { width: 12px; height: 12px; }
+            .plan-price-off { font-size: 0.72rem; letter-spacing: -0.2px; }
+            .plan-redeem-btn { font-size: 0.72rem; padding: 8px 6px; gap: 4px; }
+            .plan-redeem-btn .plan-price-coin { width: 13px; height: 13px; }
+        }
         @media (max-width: 360px) {
             .redeem-grid { gap: 8px; }
-            .redeem-card { padding: 11px 9px 10px; }
+            .redeem-card { padding: 11px 7px 10px; }
             .plan-title { font-size: 0.9rem; }
+            .plan-price-row.has-discount { gap: 3px; }
+            .plan-price-old { font-size: 0.62rem; }
+            .plan-price-new { font-size: 0.86rem; gap: 2px; }
+            .plan-price-new .plan-price-coin { width: 11px; height: 11px; }
+            .plan-price-off { font-size: 0.67rem; letter-spacing: -0.25px; }
             .plan-features { font-size: 0.69rem; }
-            .plan-redeem-btn { font-size: 0.73rem; padding: 7px 8px; }
+            .plan-redeem-btn { font-size: 0.68rem; padding: 7px 5px; gap: 3px; }
+            .plan-redeem-btn .plan-price-coin { width: 12px; height: 12px; }
         }
         /* Right-side Premium Expiry Box opposite Your Coins */
         .reward-expiry-box {
