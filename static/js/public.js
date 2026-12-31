@@ -485,16 +485,50 @@
         navigator.mediaSession.setActionHandler("pause", () => { video.pause(); });
     }
 
-    /* ---------- Search ---------- */
+    /* ---------- Search (expandable in topbar) ---------- */
+    const topbar = document.querySelector(".topbar");
+    const searchToggleBtn = $("searchToggleBtn");
+    const searchBackBtn = $("searchBackBtn");
     let timer = null;
+    function syncSearchIndicator() {
+        if (searchToggleBtn) searchToggleBtn.classList.toggle("has-query", Boolean(query));
+    }
+    function openSearchBar() {
+        if (!topbar || page.classList.contains("watching")) return;
+        const dd = $("avatarDropdownMenu");
+        if (dd) dd.classList.remove("open");
+        topbar.classList.add("search-open");
+        if (searchToggleBtn) searchToggleBtn.setAttribute("aria-expanded", "true");
+        clearBtn.hidden = !qInput.value;
+        qInput.focus();
+    }
+    function closeSearchBar() {
+        if (!topbar) return;
+        topbar.classList.remove("search-open");
+        if (searchToggleBtn) searchToggleBtn.setAttribute("aria-expanded", "false");
+    }
+    function syncWatchSearch() {
+        const watching = page.classList.contains("watching");
+        if (searchToggleBtn) searchToggleBtn.hidden = watching;
+        if (watching) closeSearchBar();
+    }
+    new MutationObserver(syncWatchSearch).observe(page, { attributes: true, attributeFilter: ["class"] });
+    syncWatchSearch();
+    if (searchToggleBtn) searchToggleBtn.addEventListener("click", openSearchBar);
+    if (searchBackBtn) searchBackBtn.addEventListener("click", () => { qInput.blur(); closeSearchBar(); });
     function applyQuery(value) {
         const nextQ = value.trim();
         clearBtn.hidden = !qInput.value;
-        if (nextQ === query && status === "ready") return;
+        if (nextQ === query && status === "ready") { syncSearchIndicator(); return; }
         query = nextQ;
+        syncSearchIndicator();
         if (status === "ready") { feed.scrollTop = 0; load(); }
     }
-    function clearSearch() { qInput.value = ""; applyQuery(""); qInput.focus(); }
+    function clearSearch() {
+        qInput.value = "";
+        applyQuery("");
+        if (topbar && topbar.classList.contains("search-open")) qInput.focus();
+    }
     qInput.addEventListener("input", () => {
         clearBtn.hidden = !qInput.value;
         clearTimeout(timer);
@@ -502,7 +536,10 @@
     });
     qInput.addEventListener("keydown", (e) => {
         e.stopPropagation();
-        if (e.key === "Escape") clearSearch();
+        if (e.key === "Escape") {
+            if (qInput.value) clearSearch();
+            else { qInput.blur(); closeSearchBar(); }
+        }
     });
     clearBtn.addEventListener("click", clearSearch);
     searchForm.addEventListener("submit", (e) => {
@@ -510,6 +547,7 @@
         clearTimeout(timer);
         applyQuery(qInput.value);
         qInput.blur();   // closes the mobile keyboard
+        closeSearchBar();
     });
     // Mobile: when the on-screen keyboard is dismissed, drop focus so the caret and focus ring go away
     const vv = window.visualViewport;
@@ -528,8 +566,8 @@
     }, true);
 
     document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") closeDrawer();
-        if (e.key === "/" && !/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) { e.preventDefault(); qInput.focus(); }
+        if (e.key === "Escape") { closeDrawer(); closeSearchBar(); }
+        if (e.key === "/" && !/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) { e.preventDefault(); openSearchBar(); }
     });
 
     /* ---------- Data & Infinite Scroll ---------- */
