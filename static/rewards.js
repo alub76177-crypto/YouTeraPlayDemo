@@ -219,10 +219,73 @@
     }
   }
 
+  let nextClaimAtMs = 0;
+  let lastClaimSyncTargetMs = 0;
+  let lastClaimSyncAttemptMs = 0;
+  let claimCheckInFlight = false;
+  let claimVisibilityBound = false;
+
+  function setClaimCooldown(seconds) {
+    const secs = Number(seconds || 0);
+    if (secs > 0) {
+      nextClaimAtMs = Date.now() + secs * 1000;
+      rewardState.nextClaimInSeconds = secs;
+    } else {
+      nextClaimAtMs = 0;
+      rewardState.nextClaimInSeconds = 0;
+    }
+  }
+
+  function getRemainingClaimSeconds() {
+    if (!rewardState.loggedIn || rewardState.canClaim) return 0;
+    if (nextClaimAtMs <= 0) return Math.max(0, Number(rewardState.nextClaimInSeconds || 0));
+    return Math.max(0, Math.ceil((nextClaimAtMs - Date.now()) / 1000));
+  }
+
+  function updateClaimCooldownState() {
+    if (!rewardState.loggedIn || rewardState.canClaim || nextClaimAtMs <= 0) return;
+    const remSec = Math.max(0, Math.ceil((nextClaimAtMs - Date.now()) / 1000));
+    rewardState.nextClaimInSeconds = remSec;
+
+    if (remSec === 0 && !claimCheckInFlight) {
+      const now = Date.now();
+      if (now - lastClaimSyncAttemptMs < 5000) return;
+      if (lastClaimSyncTargetMs === nextClaimAtMs && now - lastClaimSyncAttemptMs < 30000) return;
+      lastClaimSyncTargetMs = nextClaimAtMs;
+      lastClaimSyncAttemptMs = now;
+      claimCheckInFlight = true;
+      syncRewardState().finally(() => {
+        claimCheckInFlight = false;
+      });
+    }
+  }
+
   function startExpiryTicker() {
     if (expiryTimerId) clearInterval(expiryTimerId);
     updateExpiryDisplay();
-    expiryTimerId = setInterval(updateExpiryDisplay, 1000);
+    updateClaimCooldownState();
+    expiryTimerId = setInterval(() => {
+      updateExpiryDisplay();
+      updateClaimCooldownState();
+    }, 1000);
+    if (!claimVisibilityBound) {
+      claimVisibilityBound = true;
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible" && rewardState.loggedIn) {
+          updateClaimCooldownState();
+          if (rewardState.canClaim && !claimCheckInFlight) {
+            const now = Date.now();
+            if (now - lastClaimSyncAttemptMs >= 15000) {
+              lastClaimSyncAttemptMs = now;
+              claimCheckInFlight = true;
+              syncRewardState().finally(() => {
+                claimCheckInFlight = false;
+              });
+            }
+          }
+        }
+      });
+    }
   }
 
   function playCrownToAvatarAnimation() {
@@ -317,6 +380,7 @@
       const data = await res.json();
       if (data && data.ok) {
         rewardState = data;
+        setClaimCooldown(data.loggedIn && !data.canClaim ? data.nextClaimInSeconds : 0);
         renderUI();
       }
     } catch {
@@ -388,10 +452,22 @@
     }
 
     if (!rewardState.canClaim) {
-      const totalMins = Math.ceil((rewardState.nextClaimInSeconds || 0) / 60);
+      if (clickedDay !== rewardState.activeDay) {
+        return;
+      }
+      let remSec = getRemainingClaimSeconds();
+      if (remSec <= 0) {
+        await syncRewardState();
+        if (rewardState.canClaim && clickedDay === rewardState.activeDay) {
+          return handleCheckinClick(e);
+        }
+        remSec = getRemainingClaimSeconds();
+        if (remSec <= 0) return;
+      }
+      const totalMins = Math.ceil(remSec / 60);
       const hrs = Math.floor(totalMins / 60);
       const mins = totalMins % 60;
-      showToast("Next day opens after 23h cooldown (" + hrs + "h " + mins + "m left)", true);
+      showToast(hrs + "h " + mins + "m left", true);
       return;
     }
 
@@ -425,6 +501,7 @@
         canClaim: data.canClaim,
         nextClaimInSeconds: data.nextClaimInSeconds
       };
+      setClaimCooldown(data.canClaim ? 0 : data.nextClaimInSeconds);
       renderUI();
       showToast("+" + data.addedCoins + " Coin(s) claimed! Next day unlocks in 23 hours.");
     } catch {
@@ -620,6 +697,7 @@
           allAccessUntil: null,
           starterUntil: null
         };
+        setClaimCooldown(0);
         renderUI();
       });
     }

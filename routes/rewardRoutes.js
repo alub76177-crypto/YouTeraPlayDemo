@@ -17,6 +17,8 @@ const CHECKIN_REWARDS = {
 };
 
 const COOLDOWN_MS = 23 * 60 * 60 * 1000;
+const CLAIM_WINDOW_MS = 24 * 60 * 60 * 1000;
+const STREAK_EXPIRE_MS = COOLDOWN_MS + CLAIM_WINDOW_MS;
 
 const REDEEM_PLANS = {
   starter_24h: { name: "Starter Pass", tier: "starter",    cost: 100,   hours: 24 },
@@ -116,6 +118,17 @@ function computeCheckinState(userRow) {
   }
 
   const elapsed = Date.now() - lastAt;
+  if (elapsed >= STREAK_EXPIRE_MS) {
+    return {
+      coins,
+      activeDay: 1,
+      collectedDays: [],
+      canClaim: true,
+      nextClaimInSeconds: 0,
+      rewardsMap: CHECKIN_REWARDS
+    };
+  }
+
   const canClaim = elapsed >= COOLDOWN_MS;
   const nextClaimInSeconds = canClaim ? 0 : Math.ceil((COOLDOWN_MS - elapsed) / 1000);
 
