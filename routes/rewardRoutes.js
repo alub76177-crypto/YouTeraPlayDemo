@@ -19,10 +19,10 @@ const CHECKIN_REWARDS = {
 const COOLDOWN_MS = 23 * 60 * 60 * 1000;
 
 const REDEEM_PLANS = {
-  starter_24h: { name: "Starter Pass", tier: "starter",    cost: 50,   hours: 24 },
-  weekly_7d:   { name: "Weekly Pro",   tier: "all_access", cost: 350,  hours: 24 * 7 },
-  monthly_30d: { name: "Monthly VIP",  tier: "all_access", cost: 1200, hours: 24 * 30 },
-  ultra_90d:   { name: "Ultra Pass",   tier: "all_access", cost: 3500, hours: 24 * 90 }
+  starter_24h: { name: "Starter Pass", tier: "starter",    cost: 100,   hours: 24 },
+  weekly_7d:   { name: "Weekly Pro",   tier: "all_access", cost: 600,  hours: 24 * 7 },
+  monthly_30d: { name: "Monthly VIP",  tier: "all_access", cost: 2300, hours: 24 * 30 },
+  ultra_90d:   { name: "Ultra Pass",   tier: "all_access", cost: 6500, hours: 24 * 90 }
 };
 
 let columnsReady = false;

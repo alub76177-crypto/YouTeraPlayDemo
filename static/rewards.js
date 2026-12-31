@@ -4,28 +4,28 @@
     starter_24h: {
       duration: "24 HOURS",
       title: "Starter Pass",
-      cost: 50,
+      cost: 100,
       popular: false,
       features: ["Ad-Free for 24 Hours", "Unlimited Video Plays", "Up to 480p Quality"]
     },
     weekly_7d: {
       duration: "7 DAYS",
       title: "Weekly Pro",
-      cost: 350,
+      cost: 600,
       popular: true,
       features: ["Zero Ads for 7 Days", "Unlimited Video Plays", "Full HD (up to 1080p)", "In-Browser Downloads (360p–1080p)"]
     },
     monthly_30d: {
       duration: "30 DAYS",
       title: "Monthly VIP",
-      cost: 1200,
+      cost: 2300,
       popular: false,
       features: ["30 Days Ad-Free", "Unlimited Video Plays", "Full HD (up to 1080p)", "In-Browser Downloads (360p–1080p)"]
     },
     ultra_90d: {
       duration: "90 DAYS",
       title: "Ultra Pass",
-      cost: 3500,
+      cost: 6500,
       popular: false,
       features: ["90 Days Ad-Free", "Unlimited Video Plays", "Full HD (up to 1080p)", "In-Browser Downloads (360p–1080p)"]
     }
