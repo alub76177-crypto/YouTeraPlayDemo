@@ -58,6 +58,10 @@ router.get(["/trending", "/trending/"], (req, res) => {
   res.redirect(301, "/public" + qs);
 });
 
+router.get("/favicon.ico", (req, res) => {
+  res.sendFile(path.join(staticDir, "logo.png"));
+});
+
 router.get("/health", async (req, res) => {
   try {
     await pool.query("SELECT 1");
