@@ -44,6 +44,14 @@ router.get("/dmca", (req, res) => {
   res.sendFile(path.join(staticDir, "dmca.html"));
 });
 
+router.get(["/premium", "/premium/"], (req, res) => {
+  res.sendFile(path.join(staticDir, "coming-soon.html"));
+});
+
+router.get(["/api-docs", "/api-docs/"], (req, res) => {
+  res.sendFile(path.join(staticDir, "coming-soon.html"));
+});
+
 // Old URL -> new URL (keeps old bookmarks/links working, incl. ?v=...)
 router.get(["/trending", "/trending/"], (req, res) => {
   const qs = req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : "";
