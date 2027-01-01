@@ -19,6 +19,9 @@
     $("dash").hidden = true;
     $("usersPage").hidden = true;
     $("userList").replaceChildren();
+    $("cookiesPage").hidden = true;
+    $("cookieList").replaceChildren();
+    $("cookieDialog").close();
     $("banDialog").close();
     $("login").hidden = false;
     $("list").replaceChildren();
@@ -209,10 +212,14 @@
   function route() {
     if (!token) return;
     const users = location.hash === "#users";
-    $("dash").hidden = users;
+    const cookies = location.hash === "#cookies";
+    $("dash").hidden = users || cookies;
     $("usersPage").hidden = !users;
+    $("cookiesPage").hidden = !cookies;
     $("banDialog").close();
+    $("cookieDialog").close();
     if (users) loadUsers();
+    else if (cookies) loadCookies();
     else load();
   }
 
@@ -293,6 +300,210 @@
     ban({ type: "temporary", hours: Number(b.value) }, b.value + " hr ke liye ban ho gaya");
   };
   $("banPermanent").onclick = () => ban({ type: "permanent" }, "Permanent ban ho gaya");
+
+  // ---- TeraBox Cookies page (#cookies) ----
+  let activeCookiePool = "premium";
+  let cookieData = null;
+  let editCookie = null;
+  const COOKIE_STATUS_LABEL = { alive: "ALIVE", cooldown: "COOLDOWN", dead: "DEAD", unknown: "UNCHECKED", disabled: "DISABLED" };
+
+  function fmtCookieTime(iso) {
+    if (!iso) return "-";
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? "-" : d.toLocaleString("en-IN");
+  }
+
+  function openCookieDialog(item) {
+    editCookie = item || null;
+    $("cookieDialogTitle").textContent = item ? "Change / Edit Cookie" : "Add Cookie";
+    $("cookiePoolSelect").value = item ? item.pool : activeCookiePool;
+    $("cookiePoolSelect").disabled = Boolean(item);
+    $("cookieLabelInput").value = item ? item.label : "";
+    $("cookieValueInput").value = "";
+    $("cookieValueInput").required = !item;
+    $("cookieValueHint").textContent = item
+      ? "Current: " + item.preview + " (Nayi cookie paste karein, ya sirf label badalne ke liye khali chhodein)"
+      : "Poori cookie string paste karein (ndus=... hona zaroori hai)";
+    $("cookieDialog").showModal();
+  }
+
+  function renderCookieCard(c) {
+    const card = el("article", "item cookie-card");
+    const top = el("div", "cookie-card-top");
+    top.append(el("h3", "", c.label), el("span", "badge " + c.status, COOKIE_STATUS_LABEL[c.status] || c.status));
+
+    const keyStr = c.keys && c.keys.length ? " | Keys: " + c.keys.join(", ") : "";
+    const meta1 = el("p", "meta", c.preview + keyStr);
+    const meta2 = el("p", "meta", "Fails: " + c.fail_count + " | Last OK: " + fmtCookieTime(c.last_ok_at) + " | Checked: " + fmtCookieTime(c.last_checked_at));
+    card.append(top, meta1, meta2);
+
+    if (c.cooldown_until) {
+      card.append(el("p", "meta", "Cooldown till: " + fmtCookieTime(c.cooldown_until)));
+    }
+    if (c.last_error || c.last_errno) {
+      const errLine = [c.last_errno ? "errno: " + c.last_errno : "", c.last_error].filter(Boolean).join(" — ");
+      card.append(el("p", "meta", "Last error: " + errLine));
+    }
+
+    const box = el("div", "actions");
+    const addBtn = (text, cls, fn) => {
+      const b = el("button", cls, text);
+      b.type = "button";
+      b.onclick = fn;
+      box.append(b);
+      return b;
+    };
+
+    addBtn("Check", "", async (ev) => {
+      const b = ev.currentTarget;
+      b.disabled = true;
+      $("cmsg").textContent = c.label + " check ho rahi hai...";
+      try {
+        const res = await api("cookies/check", { pool: c.pool, id: c.id });
+        cookieData = res;
+        renderCookies();
+        const updated = res.checked && res.checked[0];
+        $("cmsg").textContent = updated ? updated.label + " -> " + (COOKIE_STATUS_LABEL[updated.status] || updated.status) : "Check complete";
+      } catch (e) {
+        $("cmsg").textContent = e.message;
+        b.disabled = false;
+      }
+    });
+
+    addBtn("Change / Edit", "", () => openCookieDialog(c));
+
+    addBtn(c.enabled ? "Disable" : "Enable", c.enabled ? "" : "primary", async (ev) => {
+      const b = ev.currentTarget;
+      b.disabled = true;
+      try {
+        await api("cookies/update", { pool: c.pool, id: c.id, enabled: !c.enabled });
+        await loadCookies(c.enabled ? "Cookie disable ho gayi" : "Cookie enable ho gayi");
+      } catch (e) {
+        $("cmsg").textContent = e.message;
+        b.disabled = false;
+      }
+    });
+
+    addBtn("Delete", "danger", async (ev) => {
+      if (!confirm(c.label + " ko permanently delete karein?")) return;
+      const b = ev.currentTarget;
+      b.disabled = true;
+      try {
+        await api("cookies/delete", { pool: c.pool, id: c.id });
+        await loadCookies("Cookie delete ho gayi");
+      } catch (e) {
+        $("cmsg").textContent = e.message;
+        b.disabled = false;
+      }
+    });
+
+    card.append(box);
+    return card;
+  }
+
+  function renderCookies() {
+    if (!cookieData) return;
+    const ps = cookieData.summary.premium;
+    const ns = cookieData.summary.normal;
+    $("premAliveCount").textContent = ps.alive + "/" + ps.total;
+    $("normAliveCount").textContent = ns.alive + "/" + ns.total;
+    for (const b of $("cookiePoolTabs").children) {
+      b.classList.toggle("on", b.dataset.pool === activeCookiePool);
+    }
+    $("cookieRoutingMode").value = cookieData.settings.routing_mode || "premium_first";
+    $("cookieTestUrl").value = cookieData.settings.test_share_url || "";
+    $("envFallbackInfo").textContent = cookieData.envFallback && cookieData.envFallback.configured
+      ? ".env fallback: Ready (" + cookieData.envFallback.preview + ")"
+      : ".env fallback: Not set";
+
+    const curSummary = activeCookiePool === "premium" ? ps : ns;
+    const pills = [
+      el("span", "cookie-pill ok", "Alive: " + curSummary.alive),
+      el("span", "cookie-pill warn", "Cooldown: " + curSummary.cooldown),
+      el("span", "cookie-pill bad", "Dead: " + curSummary.dead),
+      el("span", "cookie-pill", "Unchecked: " + curSummary.unknown),
+      el("span", "cookie-pill", "Disabled: " + curSummary.disabled)
+    ];
+    $("cookieSummary").replaceChildren(...pills);
+
+    const items = cookieData[activeCookiePool] || [];
+    $("cookieList").replaceChildren(...items.map(renderCookieCard));
+    if (!items.length) {
+      $("cmsg").textContent = (activeCookiePool === "premium" ? "Premium" : "Normal") + " table me abhi koi cookie nahi hai.";
+    }
+  }
+
+  async function loadCookies(doneMsg = "") {
+    $("cmsg").textContent = "Loading...";
+    try {
+      cookieData = await api("cookies");
+      $("cmsg").textContent = doneMsg;
+      renderCookies();
+    } catch (e) {
+      $("cmsg").textContent = e.message;
+    }
+  }
+
+  $("cookiesBtn").onclick = () => { location.hash = "cookies"; };
+  $("cookiesBack").onclick = () => { location.hash = ""; };
+  $("cookiePoolTabs").onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b || !b.dataset.pool) return;
+    activeCookiePool = b.dataset.pool;
+    $("cmsg").textContent = "";
+    renderCookies();
+  };
+  $("addCookieBtn").onclick = () => openCookieDialog(null);
+  $("cookieCancelBtn").onclick = () => $("cookieDialog").close();
+  $("refreshCookiesBtn").onclick = () => loadCookies("Refreshed");
+  $("saveCookieSettings").onclick = async () => {
+    $("saveCookieSettings").disabled = true;
+    try {
+      await api("cookies/settings", {
+        routing_mode: $("cookieRoutingMode").value,
+        test_share_url: $("cookieTestUrl").value.trim()
+      });
+      await loadCookies("Settings save ho gayi");
+    } catch (e) {
+      $("cmsg").textContent = e.message;
+    }
+    $("saveCookieSettings").disabled = false;
+  };
+  $("checkAllCookiesBtn").onclick = async () => {
+    $("checkAllCookiesBtn").disabled = true;
+    $("cmsg").textContent = "Saari " + activeCookiePool + " cookies check ho rahi hain...";
+    try {
+      const res = await api("cookies/check", { pool: activeCookiePool });
+      cookieData = res;
+      renderCookies();
+      $("cmsg").textContent = "Check complete (" + (res.checked ? res.checked.length : 0) + " tested)";
+    } catch (e) {
+      $("cmsg").textContent = e.message;
+    }
+    $("checkAllCookiesBtn").disabled = false;
+  };
+  $("cookieForm").onsubmit = async (e) => {
+    e.preventDefault();
+    $("cookieSaveBtn").disabled = true;
+    try {
+      const poolName = $("cookiePoolSelect").value;
+      const label = $("cookieLabelInput").value.trim();
+      const cookie = $("cookieValueInput").value.trim();
+      if (editCookie) {
+        await api("cookies/update", { pool: editCookie.pool, id: editCookie.id, label, ...(cookie ? { cookie } : {}) });
+        $("cookieDialog").close();
+        await loadCookies("Cookie update ho gayi");
+      } else {
+        await api("cookies/add", { pool: poolName, label, cookie });
+        activeCookiePool = poolName;
+        $("cookieDialog").close();
+        await loadCookies("Cookie add ho gayi");
+      }
+    } catch (err) {
+      $("cmsg").textContent = err.message;
+    }
+    $("cookieSaveBtn").disabled = false;
+  };
 
   if (token) showDash();
   else showLogin();

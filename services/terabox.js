@@ -1,12 +1,29 @@
 const { APP_ID, UA_DESKTOP, DM_DOMAINS } = require("../config/env");
-const { logLine, surlOf } = require("../utils/helpers");
+const { logLine, surlOf, isFullPlaylist } = require("../utils/helpers");
+
+const AUTH_ERRNOS = new Set([-6, 31045]);
+const LINK_ERRNOS = new Set([-7, -8, -9, -12, 115, 400141]);
+const COOLDOWN_ERRNOS = new Set([-1, 105, 112, 9000, 9013, 9019, 4000023]);
+
+function classifyTeraboxFailure(httpStatus, errno) {
+  const st = Number(httpStatus || 0);
+  const en = errno !== undefined && errno !== null && errno !== "" ? Number(errno) : null;
+  if (en !== null && !Number.isNaN(en)) {
+    if (AUTH_ERRNOS.has(en)) return "auth";
+    if (LINK_ERRNOS.has(en)) return null;
+    if (COOLDOWN_ERRNOS.has(en)) return "cooldown";
+  }
+  if (st === 401) return "auth";
+  if (st === 403 || st === 429 || st >= 500 || st === 0) return "cooldown";
+  return null;
+}
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
   // Ye timeout headers aur body, dono par lagta hai
   return fetch(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
 }
 
-async function getJson(url, cookie, referer = null, timeoutMs = 6000) {
+async function getJsonDetailed(url, cookie, referer = null, timeoutMs = 6000) {
   try {
     const headers = {
       "User-Agent": UA_DESKTOP,
@@ -15,33 +32,17 @@ async function getJson(url, cookie, referer = null, timeoutMs = 6000) {
     };
     if (referer) headers.Referer = referer;
     const r = await fetchWithTimeout(url, { headers }, timeoutMs);
-    if (r.status !== 200) return null;
-    return await r.json();
-  } catch {
-    return null;
+    if (r.status !== 200) return { ok: false, status: r.status, json: null, error: "http_" + r.status };
+    const json = await r.json();
+    return { ok: true, status: 200, json, error: "" };
+  } catch (e) {
+    return { ok: false, status: 0, json: null, error: (e && e.name === "TimeoutError") ? "timeout" : "network_error" };
   }
 }
 
-async function postFormJson(url, formObj, cookie, referer = null, timeoutMs = 6000) {
-  try {
-    const headers = {
-      "User-Agent": UA_DESKTOP,
-      Cookie: cookie,
-      Accept: "application/json, text/plain, */*",
-      "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-      "X-Requested-With": "XMLHttpRequest"
-    };
-    if (referer) {
-      headers.Referer = referer;
-      headers.Origin = new URL(referer).origin;
-    }
-    const body = new URLSearchParams(formObj).toString();
-    const r = await fetchWithTimeout(url, { method: "POST", headers, body }, timeoutMs);
-    if (r.status !== 200) return null;
-    return await r.json();
-  } catch {
-    return null;
-  }
+async function getJson(url, cookie, referer = null, timeoutMs = 6000) {
+  const r = await getJsonDetailed(url, cookie, referer, timeoutMs);
+  return r.ok ? r.json : null;
 }
 
 async function getTextWithFinalUrl(url, cookie, referer) {
@@ -58,10 +59,10 @@ async function getTextWithFinalUrl(url, cookie, referer) {
       },
       15000
     );
-    if (r.status !== 200) return { text: null, finalUrl: null };
-    return { text: await r.text(), finalUrl: r.url || url };
+    if (r.status !== 200) return { text: null, finalUrl: null, status: r.status };
+    return { text: await r.text(), finalUrl: r.url || url, status: 200 };
   } catch {
-    return { text: null, finalUrl: null };
+    return { text: null, finalUrl: null, status: 0 };
   }
 }
 
@@ -104,11 +105,11 @@ async function listFolderFiles(domain, shareid, uk, surl, dirPath, cookie, depth
   const variants = [...new Set([surl.slice(1), surl].filter(Boolean))];
   for (const sv of variants) {
     const url =
-      `https://${domain}/share/list?app_id=${APP_ID}&web=1&channel=dubox&clienttype=0` +
-      `&shorturl=${encodeURIComponent(sv)}` +
-      `&shareid=${encodeURIComponent(shareid)}` +
-      `&uk=${encodeURIComponent(uk)}` +
-      `&dir=${encodeURIComponent(dirPath)}&origin=dlna`;
+      "https://" + domain + "/share/list?app_id=" + APP_ID + "&web=1&channel=dubox&clienttype=0" +
+      "&shorturl=" + encodeURIComponent(sv) +
+      "&shareid=" + encodeURIComponent(shareid) +
+      "&uk=" + encodeURIComponent(uk) +
+      "&dir=" + encodeURIComponent(dirPath) + "&origin=dlna";
     const lst = await getJson(url, cookie);
     const items = lst && lst.errno === 0 ? lst.list || [] : null;
     if (items && items.length) {
@@ -136,17 +137,53 @@ async function listFolderFiles(domain, shareid, uk, surl, dirPath, cookie, depth
 async function queryShortUrlInfo(domain, surl, cookie) {
   const variants = [...new Set([surl, surl.replace(/^1/, "")].filter(Boolean))];
   let lastErr = "no_response";
+  let lastStatus = 0;
+  let lastErrno = null;
   for (const sv of variants) {
     const infoUrl =
-      `https://${domain}/api/shorturlinfo?app_id=${APP_ID}&web=1&channel=dubox&clienttype=0` +
-      `&shorturl=${encodeURIComponent(sv)}&root=1&dlink=1&jsToken=`;
-    const info = await getJson(infoUrl, cookie);
+      "https://" + domain + "/api/shorturlinfo?app_id=" + APP_ID + "&web=1&channel=dubox&clienttype=0" +
+      "&shorturl=" + encodeURIComponent(sv) + "&root=1&dlink=1&jsToken=";
+    const res = await getJsonDetailed(infoUrl, cookie);
+    lastStatus = res.status;
+    const info = res.json;
     if (info && info.errno === 0 && info.shareid && info.uk) {
       return { domain, info };
     }
-    if (info) lastErr = `errno=${info.errno}`;
+    if (info && info.errno !== undefined) {
+      lastErrno = info.errno;
+      lastErr = "errno=" + info.errno;
+    } else if (res.error) {
+      lastErr = res.error;
+    }
   }
-  throw new Error(lastErr);
+  const e = new Error(lastErr);
+  e.httpStatus = lastStatus;
+  e.errno = lastErrno;
+  throw e;
+}
+
+function summarizeAggregateFailure(aggErr) {
+  const errs = Array.isArray(aggErr && aggErr.errors) ? aggErr.errors : [];
+  const firstMsg = (errs[0] && errs[0].message) || "shorturlinfo fail";
+  let hasAuth = false;
+  let hasLink = false;
+  let hasCooldown = false;
+  let sampleErrno = "";
+  let sampleStatus = 0;
+  for (const e of errs) {
+    const st = Number((e && e.httpStatus) || 0);
+    const en = e && e.errno !== undefined && e.errno !== null ? Number(e.errno) : null;
+    if (!sampleStatus && st) sampleStatus = st;
+    if (!sampleErrno && en !== null && !Number.isNaN(en)) sampleErrno = String(en);
+    if (en !== null && LINK_ERRNOS.has(en)) hasLink = true;
+    const cls = classifyTeraboxFailure(st, en);
+    if (cls === "auth") hasAuth = true;
+    else if (cls === "cooldown") hasCooldown = true;
+  }
+  let cookieIssue = null;
+  if (hasAuth && !hasLink) cookieIssue = "auth";
+  else if (hasCooldown && !hasLink) cookieIssue = "cooldown";
+  return { cookieIssue, errno: sampleErrno, httpStatus: sampleStatus, reason: firstMsg };
 }
 
 async function resolveShare(shareUrl, cookie, nameFilter = null, fsId = null, pwd = null) {
@@ -166,14 +203,25 @@ async function resolveShare(shareUrl, cookie, nameFilter = null, fsId = null, pw
 
   if (pass) {
     const vUrl =
-      `https://${domains[0]}/share/verify?app_id=${APP_ID}&web=1&channel=dubox&clienttype=web` +
-      `&surl=${encodeURIComponent(surl)}&pwd=${encodeURIComponent(pass)}`;
-    let v = await getJson(vUrl, cookie);
+      "https://" + domains[0] + "/share/verify?app_id=" + APP_ID + "&web=1&channel=dubox&clienttype=web" +
+      "&surl=" + encodeURIComponent(surl) + "&pwd=" + encodeURIComponent(pass);
+    let vr = await getJsonDetailed(vUrl, cookie);
+    let v = vr.json;
     if ((!v || v.errno !== 0) && surl.startsWith("1")) {
-      v = await getJson(vUrl.replace(`&surl=${encodeURIComponent(surl)}`, `&surl=${encodeURIComponent(surl.slice(1))}`), cookie);
+      vr = await getJsonDetailed(
+        vUrl.replace("&surl=" + encodeURIComponent(surl), "&surl=" + encodeURIComponent(surl.slice(1))),
+        cookie
+      );
+      v = vr.json;
     }
     if (!v || v.errno !== 0 || !v.randsk) {
-      return { data: null, code: "INVALID_PASSWORD", err: "Wrong password for this link." };
+      const ci = classifyTeraboxFailure(vr.status, v && v.errno);
+      return {
+        data: null,
+        code: ci ? "RESOLVE_FAILED" : "INVALID_PASSWORD",
+        err: ci ? "Unable to verify link right now." : "Wrong password for this link.",
+        meta: ci ? { cookieIssue: ci, errno: v && v.errno !== undefined ? String(v.errno) : "", httpStatus: vr.status, reason: vr.error || ("errno=" + (v && v.errno)) } : null
+      };
     }
     cookie = (cookie ? cookie + "; " : "") + "BDCLND=" + v.randsk;
   }
@@ -182,9 +230,14 @@ async function resolveShare(shareUrl, cookie, nameFilter = null, fsId = null, pw
   try {
     winner = await Promise.any(domains.map((dom) => queryShortUrlInfo(dom, surl, cookie)));
   } catch (aggErr) {
-    const firstMsg = aggErr?.errors?.[0]?.message || "shorturlinfo fail";
-    logLine(`[ERROR] TeraBox shorturlinfo failed | surl=${surl} | reason=${firstMsg}`);
-    return { data: null, code: "RESOLVE_FAILED", err: "This link is invalid or expired, or the video has been removed." };
+    const meta = summarizeAggregateFailure(aggErr);
+    logLine("[ERROR] TeraBox shorturlinfo failed | surl=" + surl + " | reason=" + meta.reason);
+    return {
+      data: null,
+      code: "RESOLVE_FAILED",
+      err: "This link is invalid or expired, or the video has been removed.",
+      meta
+    };
   }
 
   const { domain, info } = winner;
@@ -220,7 +273,7 @@ async function resolveShare(shareUrl, cookie, nameFilter = null, fsId = null, pw
     return { data: null, code: "NO_FILE", err: "No video was found in this link." };
   }
 
-  logLine(`resolved @${domain} | file=${String(picked.server_filename || "").slice(0, 35)}`);
+  logLine("resolved @" + domain + " | file=" + String(picked.server_filename || "").slice(0, 35));
 
   return {
     data: {
@@ -237,31 +290,108 @@ async function resolveShare(shareUrl, cookie, nameFilter = null, fsId = null, pw
   };
 }
 
-async function fetchShareTokens(dom, surl, cookie) {
-  try {
-    const pageUrl = `https://${dom}/wap/share/filelist?surl=${encodeURIComponent(surl)}`;
-    const r = await fetchWithTimeout(
-      pageUrl,
-      { headers: { "User-Agent": UA_DESKTOP, Cookie: cookie } },
-      5000
-    );
-    if (r.status !== 200) return { jsToken: "", bdstoken: "" };
-    const html = await r.text();
-    const jsM =
-      html.match(/fn%28%22([A-F0-9]{32,128})%22%29/i) ||
-      html.match(/jsToken\s*=\s*["']([^"']+)["']/i);
-    const bdsM = html.match(/["']bdstoken["']\s*:\s*["']([^"']+)["']/i);
-    return {
-      jsToken: jsM ? jsM[1] : "",
-      bdstoken: bdsM ? bdsM[1] : ""
-    };
-  } catch {
-    return { jsToken: "", bdstoken: "" };
+async function probeCookieHealth(cookie, testShareUrl = "") {
+  if (!/(?:^|;\s*)ndus=[^;\s]+/i.test(String(cookie || ""))) {
+    return { status: "dead", errno: "MISSING_NDUS", error: "Cookie me ndus missing hai" };
   }
+
+  if (testShareUrl) {
+    const surl = surlOf(testShareUrl);
+    if (!surl) return { status: "bad_test_url", errno: "", error: "Invalid test share URL" };
+    const resolved = await resolveShare(testShareUrl, cookie);
+    if (!resolved.data) {
+      const ci = resolved.meta && resolved.meta.cookieIssue;
+      if (ci === "auth") {
+        return { status: "dead", errno: resolved.meta.errno || String(resolved.meta.httpStatus || ""), error: resolved.meta.reason || "Session expired" };
+      }
+      if (ci === "cooldown") {
+        return { status: "cooldown", errno: resolved.meta.errno || String(resolved.meta.httpStatus || ""), error: resolved.meta.reason || "Temporary block / timeout" };
+      }
+      return { status: "bad_test_url", errno: (resolved.meta && resolved.meta.errno) || "", error: resolved.err || "Test URL invalid" };
+    }
+
+    const r = resolved.data;
+    const activeCookie = r.cookie || cookie;
+    const referer = "https://" + r.domain + "/wap/share/filelist?surl=" + surl;
+    const probeQualities = ["M3U8_AUTO_480", "M3U8_AUTO_360", "M3U8_AUTO_720"];
+    let sawAuth = false;
+    let sawCooldown = false;
+    let lastErrno = "";
+    let lastError = "";
+
+    for (const q of probeQualities) {
+      const dp = Math.floor(400000000000000000 + Math.random() * 500000000000000000);
+      let u =
+        "https://" + r.domain + "/share/streaming?app_id=" + APP_ID + "&web=1&channel=dubox&clienttype=0" +
+        "&uk=" + encodeURIComponent(r.uk) + "&shareid=" + encodeURIComponent(r.shareid) +
+        "&fid=" + encodeURIComponent(r.picked.fs_id) + "&type=" + q +
+        "&esl=1&isplayer=1&ehps=1&jsToken=&dp-logid=" + dp;
+      if (r.sign) u += "&sign=" + encodeURIComponent(r.sign);
+      if (r.timestamp) u += "&timestamp=" + encodeURIComponent(r.timestamp);
+
+      const res = await getTextWithFinalUrl(u, activeCookie, referer);
+      if (res.text && isFullPlaylist(res.text)) {
+        return { status: "alive", errno: "", error: "" };
+      }
+      let parsedErrno = null;
+      if (res.text && res.text.trim().startsWith("{")) {
+        try {
+          const j = JSON.parse(res.text);
+          if (j && j.errno !== undefined) parsedErrno = j.errno;
+        } catch {}
+      }
+      const ci = classifyTeraboxFailure(res.status, parsedErrno);
+      if (ci === "auth") {
+        sawAuth = true;
+        lastErrno = parsedErrno !== null ? String(parsedErrno) : "http_" + res.status;
+        lastError = "Stream auth failed (" + lastErrno + ")";
+      } else if (ci === "cooldown") {
+        sawCooldown = true;
+        lastErrno = parsedErrno !== null ? String(parsedErrno) : "http_" + res.status;
+        lastError = "Stream temporarily blocked (" + lastErrno + ")";
+      } else if (!lastError) {
+        lastErrno = parsedErrno !== null ? String(parsedErrno) : "NO_FULL_STREAM";
+        lastError = res.text ? "Preview/non-playlist response" : "No stream response";
+      }
+    }
+
+    if (sawAuth) return { status: "dead", errno: lastErrno, error: lastError };
+    if (sawCooldown) return { status: "cooldown", errno: lastErrno, error: lastError };
+    return { status: "dead", errno: lastErrno || "NO_FULL_STREAM", error: lastError || "Cookie stream nahi chala pa rahi" };
+  }
+
+  // Fallback jab DB me koi public video ya test URL na ho
+  const domains = Array.isArray(DM_DOMAINS) && DM_DOMAINS.length
+    ? DM_DOMAINS
+    : ["dm.terabox.app", "www.terabox.com"];
+  let lastErr = "Unable to verify without test URL";
+  let lastErrno = "";
+  for (const dom of domains.slice(0, 2)) {
+    const r = await getJsonDetailed(
+      "https://" + dom + "/api/check/login?app_id=" + APP_ID + "&web=1&channel=dubox&clienttype=0",
+      cookie,
+      "https://" + dom + "/"
+    );
+    if (r.status === 401 || (r.json && AUTH_ERRNOS.has(Number(r.json.errno)))) {
+      return { status: "dead", errno: String((r.json && r.json.errno) || 401), error: "Login expired" };
+    }
+    if (r.ok && r.json && r.json.errno === 0) {
+      const loggedIn = r.json.login === true || r.json.is_login === 1 || (r.json.data && (r.json.data.login === true || r.json.data.is_login === 1));
+      if (loggedIn) return { status: "alive", errno: "", error: "" };
+      if (r.json.login === false || (r.json.data && r.json.data.login === false)) {
+        return { status: "dead", errno: "NOT_LOGGED_IN", error: "Session logged out" };
+      }
+    }
+    if (r.error) lastErr = r.error;
+    if (r.json && r.json.errno !== undefined) lastErrno = String(r.json.errno);
+  }
+  return { status: "unknown", errno: lastErrno, error: lastErr + " (Settings me Test URL dalein)" };
 }
 
 module.exports = {
   getJson,
   getTextWithFinalUrl,
-  resolveShare
+  resolveShare,
+  classifyTeraboxFailure,
+  probeCookieHealth
 };

@@ -19,7 +19,7 @@
   </form>
 </main>
 <div id="dash" class="dash" hidden>
-  <header><div><h2>Admin dashboard</h2><small id="who"></small></div><button id="logout">Logout</button></header>
+  <header><div><h2>Admin dashboard</h2><small id="who"></small></div><div class="head-actions"><button id="cookiesBtn" type="button">Cookies</button><button id="logout">Logout</button></div></header>
   <nav id="stats" class="stats">
     <button data-status="all" class="on"><b>0</b>All videos</button>
     <button data-status="active"><b>0</b>Active</button>
@@ -46,6 +46,59 @@
   <section id="userList" class="list"></section>
   <button id="userMore" hidden>Load more</button>
 </div>
+<div id="cookiesPage" class="dash" hidden>
+  <header><h2>TeraBox Cookies</h2><button id="cookiesBack" type="button">Back</button></header>
+  <nav id="cookiePoolTabs" class="stats">
+    <button type="button" data-pool="premium" class="on"><b id="premAliveCount">0/0</b>Premium Cookies</button>
+    <button type="button" data-pool="normal"><b id="normAliveCount">0/0</b>Normal Cookies</button>
+  </nav>
+  <section class="cookie-settings-box">
+    <div class="cookie-settings-row">
+      <label for="cookieRoutingMode">Routing priority</label>
+      <select id="cookieRoutingMode">
+        <option value="premium_first">Premium first, Normal backup</option>
+        <option value="normal_first">Normal first, Premium backup</option>
+        <option value="premium_only">Premium only</option>
+        <option value="normal_only">Normal only</option>
+      </select>
+    </div>
+    <div class="cookie-settings-row">
+      <label for="cookieTestUrl">Health check Test URL (optional)</label>
+      <input id="cookieTestUrl" type="url" placeholder="Khali chhodein = auto public video se check">
+    </div>
+    <div class="cookie-settings-foot">
+      <small id="envFallbackInfo"></small>
+      <button id="saveCookieSettings" type="button">Save settings</button>
+    </div>
+  </section>
+  <div class="cookie-toolbar">
+    <button id="addCookieBtn" type="button" class="primary">+ Add Cookie</button>
+    <button id="checkAllCookiesBtn" type="button">Check All</button>
+    <button id="refreshCookiesBtn" type="button">Refresh</button>
+  </div>
+  <div id="cookieSummary" class="cookie-summary"></div>
+  <p id="cmsg" class="msg" role="status"></p>
+  <section id="cookieList" class="list"></section>
+</div>
+<dialog id="cookieDialog" aria-labelledby="cookieDialogTitle">
+  <h3 id="cookieDialogTitle">Add Cookie</h3>
+  <form id="cookieForm" class="cookie-form">
+    <label for="cookiePoolSelect">Table</label>
+    <select id="cookiePoolSelect">
+      <option value="premium">Premium Cookies</option>
+      <option value="normal">Normal Cookies</option>
+    </select>
+    <label for="cookieLabelInput">Label / Account Name</label>
+    <input id="cookieLabelInput" type="text" maxlength="80" placeholder="e.g. Premium-1 ya Normal-1">
+    <label for="cookieValueInput">Cookie string</label>
+    <textarea id="cookieValueInput" rows="4" placeholder="browserid=...; ndus=...; csrfToken=...; lang=en"></textarea>
+    <small id="cookieValueHint" class="meta"></small>
+    <div class="actions">
+      <button type="submit" id="cookieSaveBtn" class="primary">Save</button>
+      <button type="button" id="cookieCancelBtn">Cancel</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="banDialog" aria-labelledby="banTitle">
   <h3 id="banTitle"></h3>
   <textarea id="banReason" rows="3" maxlength="300" placeholder="Ban kyu kiya? (user ko login par dikhega)" aria-label="Ban reason"></textarea>

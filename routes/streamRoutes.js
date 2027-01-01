@@ -16,6 +16,7 @@ const {
 } = require("../utils/helpers");
 const { decodeBearerUser, safeEqual } = require("../utils/auth");
 const { resolveShare } = require("../services/terabox");
+const { withCookieFailover } = require("../services/cookiePool");
 const { reservePlay, releasePlay, getUserEntitlementsById } = require("../services/quotaService");
 const ads = require("../services/adService");
 const { fetchAllPlaylists } = require("../services/streamResolver");
@@ -213,13 +214,7 @@ async function handleCreateInner(req, res, ctx) {
       });
     }
 
-    // 2. Resolve fresh from TeraBox (All qualities)
-    const cookie = cookieHeader();
-    if (!cookie) {
-      logLine(`[ERROR] TERABOX_COOKIE missing for surl=${surl}`);
-      return res.status(503).json({ ok: false, code: "SERVICE_UNAVAILABLE", error: "Streaming is temporarily unavailable. Please try again later." });
-    }
-
+    // 2. Resolve fresh from TeraBox (All qualities, with multi-cookie failover)
     // Bahut saare fail links bhejne walon ko TeraBox tak jaane se pehle rokein
     const attempt = beginLookup(req);
     if (!attempt.ok) return sendBlocked(res, attempt.retryAfter);
@@ -230,24 +225,52 @@ async function handleCreateInner(req, res, ctx) {
     // already-loaded playlist ka playback cache expire hone ke baad bhi na toote).
     const expTs = Math.floor(t0 / 1000) + PLAYLIST_TTL;
 
-    const { data, err, code } = await resolveShare(url, cookie, nameFilter, fsId, pwd);
-    if (!data) {
-      ctx.lookupFailed = true;
-      logLine(`[ERROR] Resolve failed | surl=${surl} | code=${code || "UNKNOWN"} | reason=${err}`);
-      return res.status(400).json({ ok: false, ...(code ? { code } : {}), error: err });
+    const outcome = await withCookieFailover(async (activeCookie) => {
+      const resShare = await resolveShare(url, activeCookie, nameFilter, fsId, pwd);
+      if (!resShare.data) {
+        return {
+          ok: false,
+          stage: "resolve",
+          err: resShare.err,
+          code: resShare.code,
+          cookieIssue: (resShare.meta && resShare.meta.cookieIssue) || null,
+          meta: resShare.meta || null
+        };
+      }
+      const doms = [
+        ...new Set([resShare.data.domain, "dm.terabox.app", "dm.1024tera.com"].filter(Boolean))
+      ].sort((a, b) => (a.startsWith("dm.") ? 0 : 1) - (b.startsWith("dm.") ? 0 : 1));
+      const plRes = await fetchAllPlaylists(resShare.data, surl, activeCookie, expTs, null, doms);
+      if (!plRes.ok) {
+        return {
+          ok: false,
+          stage: "playlist",
+          data: resShare.data,
+          err: plRes.err,
+          code: plRes.code,
+          cookieIssue: (plRes.meta && plRes.meta.cookieIssue) || null,
+          meta: plRes.meta || null
+        };
+      }
+      return { ok: true, data: resShare.data, pl: plRes };
+    });
+
+    if (outcome.noCookie) {
+      logLine(`[ERROR] No active TeraBox cookie available for surl=${surl}`);
+      return res.status(503).json({ ok: false, code: "SERVICE_UNAVAILABLE", error: "Streaming is temporarily unavailable. Please try again later." });
     }
 
-    const doms = [
-      ...new Set([data.domain, "dm.terabox.app", "dm.1024tera.com"].filter(Boolean))
-    ].sort((a, b) => (a.startsWith("dm.") ? 0 : 1) - (b.startsWith("dm.") ? 0 : 1));
-
-    const pl = await fetchAllPlaylists(data, surl, cookie, expTs, null, doms);
-
-    if (!pl.ok) {
-      ctx.lookupFailed = true;
-      logLine(`[ERROR] Playlist failed | surl=${surl} | file="${data.picked?.server_filename || ""}" | code=${pl.code || "UNKNOWN"} | reason=${pl.err}`);
-      return res.status(400).json({ ok: false, ...(pl.code ? { code: pl.code } : {}), error: pl.err });
+    if (!outcome.ok) {
+      if (!outcome.cookieIssue) ctx.lookupFailed = true;
+      if (outcome.stage === "playlist") {
+        logLine(`[ERROR] Playlist failed | surl=${surl} | file="${outcome.data?.picked?.server_filename || ""}" | code=${outcome.code || "UNKNOWN"} | reason=${outcome.err}`);
+      } else {
+        logLine(`[ERROR] Resolve failed | surl=${surl} | code=${outcome.code || "UNKNOWN"} | reason=${outcome.err}`);
+      }
+      return res.status(outcome.cookieIssue ? 503 : 400).json({ ok: false, ...(outcome.code ? { code: outcome.code } : {}), error: outcome.err });
     }
+
+    const { data, pl } = outcome;
 
     const fileName = String(data.picked.server_filename || "video");
     const sizeMb = Math.round((Number(data.picked.size || 0) / 1048576) * 100) / 100;

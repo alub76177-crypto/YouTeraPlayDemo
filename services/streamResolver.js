@@ -1,15 +1,15 @@
 const crypto = require("crypto");
 const { APP_ID, HLS_QUALITIES } = require("../config/env");
 const { logLine, signWorkerUrl, isFullPlaylist, playlistMeta } = require("../utils/helpers");
-const { getTextWithFinalUrl } = require("./terabox");
+const { getTextWithFinalUrl, classifyTeraboxFailure } = require("./terabox");
 
 function streamingUrl(domain, quality, shareid, uk, sign, ts, fsId) {
   const dp = Math.floor(400000000000000000 + Math.random() * 500000000000000000);
   let u =
-    `https://${domain}/share/streaming?app_id=${APP_ID}&web=1&channel=dubox&clienttype=0` +
-    `&uk=${encodeURIComponent(uk)}&shareid=${encodeURIComponent(shareid)}` +
-    `&fid=${encodeURIComponent(fsId)}&type=${quality}` +
-    `&esl=1&isplayer=1&ehps=1&jsToken=&dp-logid=${dp}`;
+    "https://" + domain + "/share/streaming?app_id=" + APP_ID + "&web=1&channel=dubox&clienttype=0" +
+    "&uk=" + encodeURIComponent(uk) + "&shareid=" + encodeURIComponent(shareid) +
+    "&fid=" + encodeURIComponent(fsId) + "&type=" + quality +
+    "&esl=1&isplayer=1&ehps=1&jsToken=&dp-logid=" + dp;
   if (sign) u += "&sign=" + encodeURIComponent(sign);
   if (ts) u += "&timestamp=" + encodeURIComponent(ts);
   return u;
@@ -40,9 +40,14 @@ function rewriteM3u8ViaWorker(text, effectiveM3u8Url, expTs) {
 async function fetchAllPlaylists(r, surl, cookie, expTs, qPref = null, domains = null) {
   const activeCookie = r.cookie || cookie;
   const domList = domains || [r.domain];
+  let sawAuth = false;
+  let sawCooldown = false;
+  let sawPreviewOrEmpty = false;
+  let sampleErrno = "";
+  let sampleStatus = 0;
 
   for (const dom of domList) {
-    const referer = `https://${dom}/wap/share/filelist?surl=${surl}`;
+    const referer = "https://" + dom + "/wap/share/filelist?surl=" + surl;
 
     const results = await Promise.all(
       HLS_QUALITIES.map(async (quality) => {
@@ -55,13 +60,13 @@ async function fetchAllPlaylists(r, surl, cookie, expTs, qPref = null, domains =
           r.timestamp,
           r.picked.fs_id
         );
-        const { text, finalUrl } = await getTextWithFinalUrl(url, activeCookie, referer);
+        const { text, finalUrl, status } = await getTextWithFinalUrl(url, activeCookie, referer);
         if (text && isFullPlaylist(text)) {
           const workerBody = rewriteM3u8ViaWorker(text, finalUrl || url, expTs);
           const { segments, duration } = playlistMeta(workerBody);
           const qNum = quality.replace("M3U8_AUTO_", "");
           const token = crypto.randomBytes(24).toString("base64url");
-          logLine(`HLS ${quality} @${dom}: ${segments} segments, ${duration}s`);
+          logLine("HLS " + quality + " @" + dom + ": " + segments + " segments, " + duration + "s");
           return {
             ok: true,
             quality,
@@ -72,8 +77,21 @@ async function fetchAllPlaylists(r, surl, cookie, expTs, qPref = null, domains =
             duration
           };
         }
-        logLine(`HLS skip ${quality}: ${text ? "preview_or_short" : "no_response"}`);
-      return { ok: false, quality };
+        let errno = null;
+        if (text && text.trim().startsWith("{")) {
+          try {
+            const j = JSON.parse(text);
+            if (j && j.errno !== undefined) errno = j.errno;
+          } catch {}
+        }
+        const ci = classifyTeraboxFailure(status, errno);
+        if (!sampleStatus && status) sampleStatus = status;
+        if (!sampleErrno && errno !== null) sampleErrno = String(errno);
+        if (ci === "auth") sawAuth = true;
+        else if (ci === "cooldown") sawCooldown = true;
+        else sawPreviewOrEmpty = true;
+        logLine("HLS skip " + quality + ": " + (text ? "preview_or_short" : "no_response"));
+        return { ok: false, quality };
       })
     );
 
@@ -90,7 +108,7 @@ async function fetchAllPlaylists(r, surl, cookie, expTs, qPref = null, domains =
       const minAllowed = Math.floor(baseItem.duration * 0.85);
       for (const hq of ["1080", "720"]) {
         if (validMap[hq] && validMap[hq].duration < minAllowed) {
-          logLine(`HLS drop M3U8_AUTO_${hq}: preview (${validMap[hq].duration}s < ${baseItem.duration}s)`);
+          logLine("HLS drop M3U8_AUTO_" + hq + ": preview (" + validMap[hq].duration + "s < " + baseItem.duration + "s)");
           delete validMap[hq];
         }
       }
@@ -116,10 +134,17 @@ async function fetchAllPlaylists(r, surl, cookie, expTs, qPref = null, domains =
     }
   }
 
+  const cookieIssue = sawAuth ? "auth" : (sawCooldown || sawPreviewOrEmpty) ? "cooldown" : null;
   return {
     ok: false,
     code: "NO_PLAYLIST",
-    err: "This video cannot be streamed right now. Please try again later."
+    err: "This video cannot be streamed right now. Please try again later.",
+    meta: {
+      cookieIssue,
+      errno: sampleErrno,
+      httpStatus: sampleStatus,
+      reason: sawAuth ? "stream_auth_failed" : sawCooldown ? "stream_rate_limited" : "no_full_playlist"
+    }
   };
 }
 

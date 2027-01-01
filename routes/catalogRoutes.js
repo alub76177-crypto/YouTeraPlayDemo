@@ -3,6 +3,7 @@ const { pool } = require("../db/pool");
 const { cookieHeader } = require("../config/env");
 const { logLine, validShareUrl, surlOf, baseUrlOf, listPlayInfo } = require("../utils/helpers");
 const { resolveShare } = require("../services/terabox");
+const { withCookieFailover } = require("../services/cookiePool");
 const { getListAccess } = require("../services/quotaService");
 const { getBearerUser } = require("../utils/auth");
 const { beginLookup, sendBlocked } = require("../services/failLimiter");
@@ -187,7 +188,27 @@ router.get("/files", async (req, res) => {
     }
     attempt = beginLookup(req);
     if (!attempt.ok) return sendBlocked(res, attempt.retryAfter);
-    ({ data, err, code } = await resolveShare(url, cookieHeader()));
+    const out = await withCookieFailover(async (activeCookie) => {
+      const r = await resolveShare(url, activeCookie);
+      if (!r.data) {
+        return {
+          ok: false,
+          data: null,
+          err: r.err,
+          code: r.code,
+          cookieIssue: (r.meta && r.meta.cookieIssue) || null,
+          meta: r.meta || null
+        };
+      }
+      return { ok: true, data: r.data, err: null, code: null };
+    });
+    if (out.noCookie || (!out.ok && out.cookieIssue)) {
+      logLine(`[ERROR] No healthy TeraBox cookie for /files surl=${surl || "-"}`);
+      return res.status(503).json({ ok: false, code: "SERVICE_UNAVAILABLE", error: "Streaming is temporarily unavailable. Please try again later." });
+    }
+    data = out.ok ? out.data : null;
+    err = out.err;
+    code = out.code;
   } catch (e) {
     logLine(`FILES error: ${e.message}`);
     return res.status(500).json({ ok: false, error: "Unable to read this link" });

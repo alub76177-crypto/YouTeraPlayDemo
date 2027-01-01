@@ -5,6 +5,7 @@ const { rateLimit } = require("../middleware/security");
 const { adminConfig, createAdminSession, requireAdmin } = require("../middleware/adminAuth");
 const { lookupVideo } = require("../services/videoAccess");
 const { clearPublicCache } = require("../services/publicCache");
+const cookiePool = require("../services/cookiePool");
 
 const router = express.Router();
 
@@ -230,6 +231,86 @@ router.post("/api/admin/users/unban", async (req, res) => {
   if (!rowCount) return res.status(404).json({ ok: false, error: "User nahi mila" });
   logLine(`ADMIN ${req.admin.username} unban user_id=${id}`);
   res.json({ ok: true });
+});
+
+// ---- TeraBox Cookie Pools (Premium & Normal) ----
+router.get("/api/admin/cookies", async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  try {
+    const data = await cookiePool.getDashboardData();
+    res.json({ ok: true, ...data });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message || "Cookies load nahi ho saki" });
+  }
+});
+
+router.post("/api/admin/cookies/add", async (req, res) => {
+  try {
+    const poolName = String(req.body?.pool || "").trim();
+    const item = await cookiePool.addCookie(poolName, {
+      label: req.body?.label,
+      cookie: req.body?.cookie,
+      enabled: req.body?.enabled !== false
+    });
+    logLine(`ADMIN ${req.admin.username} cookie_add pool=${poolName} id=${item.id}`);
+    res.json({ ok: true, item });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e.message || "Cookie save nahi ho saki" });
+  }
+});
+
+router.post("/api/admin/cookies/update", async (req, res) => {
+  try {
+    const poolName = String(req.body?.pool || "").trim();
+    const id = Number(req.body?.id);
+    const item = await cookiePool.updateCookie(poolName, id, {
+      label: req.body?.label,
+      cookie: req.body?.cookie,
+      enabled: req.body?.enabled
+    });
+    logLine(`ADMIN ${req.admin.username} cookie_update pool=${poolName} id=${id}`);
+    res.json({ ok: true, item });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e.message || "Cookie update nahi ho saki" });
+  }
+});
+
+router.post("/api/admin/cookies/delete", async (req, res) => {
+  try {
+    const poolName = String(req.body?.pool || "").trim();
+    const id = Number(req.body?.id);
+    await cookiePool.deleteCookie(poolName, id);
+    logLine(`ADMIN ${req.admin.username} cookie_delete pool=${poolName} id=${id}`);
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e.message || "Cookie delete nahi ho saki" });
+  }
+});
+
+router.post("/api/admin/cookies/check", async (req, res) => {
+  try {
+    const poolName = String(req.body?.pool || "all").trim();
+    const id = req.body?.id !== undefined && req.body?.id !== null ? Number(req.body.id) : null;
+    const result = await cookiePool.checkCookies(poolName, id);
+    const data = await cookiePool.getDashboardData();
+    logLine(`ADMIN ${req.admin.username} cookie_check pool=${poolName} id=${id || "all"} checked=${result.checked.length}`);
+    res.json({ ok: true, checked: result.checked, usedTestUrl: result.usedTestUrl, ...data });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e.message || "Health check fail ho gaya" });
+  }
+});
+
+router.post("/api/admin/cookies/settings", async (req, res) => {
+  try {
+    const settings = await cookiePool.updateSettings({
+      routing_mode: req.body?.routing_mode,
+      test_share_url: req.body?.test_share_url
+    });
+    logLine(`ADMIN ${req.admin.username} cookie_settings mode=${settings.routing_mode}`);
+    res.json({ ok: true, settings });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e.message || "Settings save nahi ho sakin" });
+  }
 });
 
 module.exports = router;

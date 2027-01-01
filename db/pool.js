@@ -187,6 +187,51 @@ async function initDb() {
       share_url = regexp_replace(share_url, '([?#&])pwd=[^&#]*', '\\1', 'gi')
       WHERE share_url ~* 'pwd=';
   `);
+
+  // Multiple TeraBox cookies: separate Premium & Normal pools + routing/check settings
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS premium_cookies (
+      id SERIAL PRIMARY KEY,
+      label TEXT NOT NULL DEFAULT '',
+      cookie_value TEXT NOT NULL,
+      enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      status TEXT NOT NULL DEFAULT 'unknown',
+      fail_count INTEGER NOT NULL DEFAULT 0,
+      cooldown_until TIMESTAMPTZ,
+      last_errno TEXT NOT NULL DEFAULT '',
+      last_error TEXT NOT NULL DEFAULT '',
+      last_used_at TIMESTAMPTZ,
+      last_ok_at TIMESTAMPTZ,
+      last_checked_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS normal_cookies (
+      id SERIAL PRIMARY KEY,
+      label TEXT NOT NULL DEFAULT '',
+      cookie_value TEXT NOT NULL,
+      enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      status TEXT NOT NULL DEFAULT 'unknown',
+      fail_count INTEGER NOT NULL DEFAULT 0,
+      cooldown_until TIMESTAMPTZ,
+      last_errno TEXT NOT NULL DEFAULT '',
+      last_error TEXT NOT NULL DEFAULT '',
+      last_used_at TIMESTAMPTZ,
+      last_ok_at TIMESTAMPTZ,
+      last_checked_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS cookie_settings (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      routing_mode TEXT NOT NULL DEFAULT 'premium_first',
+      test_share_url TEXT NOT NULL DEFAULT '',
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    INSERT INTO cookie_settings (id, routing_mode, test_share_url)
+    VALUES (1, 'premium_first', '')
+    ON CONFLICT (id) DO NOTHING;
+  `);
 }
 
 module.exports = { pool, initDb };
