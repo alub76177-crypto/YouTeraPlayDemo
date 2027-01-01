@@ -12,12 +12,12 @@ const router = express.Router();
 const loginLimiter = rateLimit({
   windowMs: 15 * 60_000,
   max: 5,
-  message: "Bahut zyada admin login attempts. Thodi der baad try karein."
+  message: "Too many admin login attempts. Please try again later."
 });
 
 router.post("/api/admin/login", loginLimiter, async (req, res) => {
   res.set("Cache-Control", "no-store");
-  if (!adminConfig()) return res.status(503).json({ ok: false, error: "Admin login configured nahi hai" });
+  if (!adminConfig()) return res.status(503).json({ ok: false, error: "Admin login is not configured" });
 
   const username = String(req.body?.username || "").trim();
   const password = String(req.body?.password || "");
@@ -32,7 +32,7 @@ router.post("/api/admin/login", loginLimiter, async (req, res) => {
   res.json({ ok: true, ...session });
 });
 
-// ---- Is line ke NEECHE ke saare /api/admin routes login ke bina nahi chalte ----
+// ---- All /api/admin routes below this line require an authenticated admin session ----
 router.use("/api/admin", requireAdmin);
 
 router.get("/api/admin/me", (req, res) => {
@@ -94,24 +94,24 @@ router.get("/api/admin/reports", async (req, res) => {
   res.json({ ok: true, reports: rows });
 });
 
-// body: { surl } : is video ki saari reports delete (video par koi asar nahi)
+// body: { surl } : delete all reports for this video (does not affect the video)
 router.post("/api/admin/reports/dismiss", async (req, res) => {
   const surl = String(req.body?.surl || "");
   const { rowCount } = await pool.query("DELETE FROM reports WHERE surl = $1", [surl]);
-  if (!rowCount) return res.status(404).json({ ok: false, error: "Report nahi mili" });
+  if (!rowCount) return res.status(404).json({ ok: false, error: "Report not found" });
   logLine(`ADMIN ${req.admin.username} dismiss reports surl=${surl}`);
   res.json({ ok: true });
 });
 
-// "1abc" aur "abc" ek hi video hai, isliye dono par ek saath action
+// "1abc" and "abc" refer to the same video, so apply actions to both aliases
 const aliasKey = (surl) => surl.replace(/^1/, "");
 
-// Input: surl, public_id (yt_...) ya poora TeraBox share link
+// Input: surl, public_id (yt_...), or full TeraBox share URL
 async function resolveSurl(input) {
   let id = String(input || "").trim();
   if (/^https?:\/\//i.test(id)) id = (validShareUrl(id) && surlOf(id)) || "";
   if (!/^[A-Za-z0-9_-]{4,120}$/.test(id)) {
-    return { status: 400, error: "Valid surl, public_id ya TeraBox link chahiye" };
+    return { status: 400, error: "Valid surl, public_id, or TeraBox link is required" };
   }
   const video = await lookupVideo(id);
   if (video) return { surl: video.surl };
@@ -131,7 +131,7 @@ async function setFlags(surl, hidden, blocked) {
 router.post("/api/admin/block", async (req, res) => {
   const type = req.body?.type;
   if (type !== "normal" && type !== "full") {
-    return res.status(400).json({ ok: false, error: 'type "normal" ya "full" hona chahiye' });
+    return res.status(400).json({ ok: false, error: 'Type must be "normal" or "full"' });
   }
   const target = await resolveSurl(req.body?.surl);
   if (target.error) return res.status(target.status).json({ ok: false, error: target.error });
@@ -139,7 +139,7 @@ router.post("/api/admin/block", async (req, res) => {
   const hidden = type === "normal";
   const blocked = type === "full";
   if (!(await setFlags(target.surl, hidden, blocked))) {
-    // Jo video abhi site par aaya hi nahi, use pehle se block kar sakte hain
+    // Allow pre-blocking videos that have not been indexed on the site yet
     await pool.query(
       `INSERT INTO thumbnails (surl, share_url, title, is_hidden, is_blocked, is_public)
        VALUES ($1, '', 'blocked', $2, $3, FALSE)
@@ -147,8 +147,8 @@ router.post("/api/admin/block", async (req, res) => {
       [target.surl, hidden, blocked]
     );
   }
-  clearPublicCache(); // public list turant update
-  // Full block: cached stream + download link turant hatao
+  clearPublicCache(); // Refresh public list immediately
+  // Full block: immediately remove cached streams and download links
   if (blocked) {
     await pool.query(
       "DELETE FROM videos WHERE regexp_replace(split_part(surl, '#', 1), '^1', '') = $1",
@@ -159,7 +159,7 @@ router.post("/api/admin/block", async (req, res) => {
   res.json({ ok: true, surl: target.surl, status: type });
 });
 
-// body: { "surl": "..." }  閳ワ拷 normal ya full, dono block hat jaate hain
+// body: { "surl": "..." } - removes both normal and full blocks
 router.post("/api/admin/unblock", async (req, res) => {
   const target = await resolveSurl(req.body?.surl);
   if (target.error) return res.status(target.status).json({ ok: false, error: target.error });
@@ -207,16 +207,16 @@ router.post("/api/admin/users/ban", async (req, res) => {
   const permanent = type === "permanent";
   const reason = String(req.body?.reason || "").trim().slice(0, 300);
   if (!Number.isInteger(id) || id < 1 || (!permanent && !(type === "temporary" && [12, 24, 36, 48].includes(hours)))) {
-    return res.status(400).json({ ok: false, error: "Galat input" });
+    return res.status(400).json({ ok: false, error: "Invalid input" });
   }
-  // Permanent ban ko temporary ban se overwrite nahi kar sakte
+  // Prevent overwriting a permanent ban with a temporary ban
   const { rowCount } = await pool.query(
     `UPDATE users SET banned_permanent = $2, ban_reason = NULLIF($4, ''),
        banned_until = CASE WHEN $2 THEN NULL ELSE NOW() + ($3 || ' hours')::INTERVAL END
      WHERE id = $1 AND ($2 OR NOT banned_permanent)`,
     [id, permanent, String(permanent ? 0 : hours), reason]
   );
-  if (!rowCount) return res.status(404).json({ ok: false, error: "User nahi mila ya pehle se permanent ban hai" });
+  if (!rowCount) return res.status(404).json({ ok: false, error: "User not found or already permanently banned" });
   await pool.query("DELETE FROM user_sessions WHERE user_id = $1", [id]);
   logLine(`ADMIN ${req.admin.username} ban=${type} hours=${permanent ? "-" : hours} user_id=${id}`);
   res.json({ ok: true });
@@ -224,11 +224,11 @@ router.post("/api/admin/users/ban", async (req, res) => {
 
 router.post("/api/admin/users/unban", async (req, res) => {
   const id = Number(req.body?.id);
-  if (!Number.isInteger(id) || id < 1) return res.status(400).json({ ok: false, error: "Galat input" });
+  if (!Number.isInteger(id) || id < 1) return res.status(400).json({ ok: false, error: "Invalid input" });
   const { rowCount } = await pool.query(
     "UPDATE users SET banned_permanent = FALSE, banned_until = NULL, ban_reason = NULL WHERE id = $1", [id]
   );
-  if (!rowCount) return res.status(404).json({ ok: false, error: "User nahi mila" });
+  if (!rowCount) return res.status(404).json({ ok: false, error: "User not found" });
   logLine(`ADMIN ${req.admin.username} unban user_id=${id}`);
   res.json({ ok: true });
 });
@@ -240,7 +240,7 @@ router.get("/api/admin/cookies", async (req, res) => {
     const data = await cookiePool.getDashboardData();
     res.json({ ok: true, ...data });
   } catch (e) {
-    res.status(500).json({ ok: false, error: e.message || "Cookies load nahi ho saki" });
+    res.status(500).json({ ok: false, error: e.message || "Failed to load cookies" });
   }
 });
 
@@ -255,7 +255,7 @@ router.post("/api/admin/cookies/add", async (req, res) => {
     logLine(`ADMIN ${req.admin.username} cookie_add pool=${poolName} id=${item.id}`);
     res.json({ ok: true, item });
   } catch (e) {
-    res.status(400).json({ ok: false, error: e.message || "Cookie save nahi ho saki" });
+    res.status(400).json({ ok: false, error: e.message || "Failed to save cookie" });
   }
 });
 
@@ -271,7 +271,7 @@ router.post("/api/admin/cookies/update", async (req, res) => {
     logLine(`ADMIN ${req.admin.username} cookie_update pool=${poolName} id=${id}`);
     res.json({ ok: true, item });
   } catch (e) {
-    res.status(400).json({ ok: false, error: e.message || "Cookie update nahi ho saki" });
+    res.status(400).json({ ok: false, error: e.message || "Failed to update cookie" });
   }
 });
 
@@ -283,7 +283,7 @@ router.post("/api/admin/cookies/delete", async (req, res) => {
     logLine(`ADMIN ${req.admin.username} cookie_delete pool=${poolName} id=${id}`);
     res.json({ ok: true });
   } catch (e) {
-    res.status(400).json({ ok: false, error: e.message || "Cookie delete nahi ho saki" });
+    res.status(400).json({ ok: false, error: e.message || "Failed to delete cookie" });
   }
 });
 
@@ -296,7 +296,7 @@ router.post("/api/admin/cookies/check", async (req, res) => {
     logLine(`ADMIN ${req.admin.username} cookie_check pool=${poolName} id=${id || "all"} checked=${result.checked.length}`);
     res.json({ ok: true, checked: result.checked, usedTestUrl: result.usedTestUrl, ...data });
   } catch (e) {
-    res.status(400).json({ ok: false, error: e.message || "Health check fail ho gaya" });
+    res.status(400).json({ ok: false, error: e.message || "Health check failed" });
   }
 });
 
@@ -309,7 +309,7 @@ router.post("/api/admin/cookies/settings", async (req, res) => {
     logLine(`ADMIN ${req.admin.username} cookie_settings mode=${settings.routing_mode}`);
     res.json({ ok: true, settings });
   } catch (e) {
-    res.status(400).json({ ok: false, error: e.message || "Settings save nahi ho sakin" });
+    res.status(400).json({ ok: false, error: e.message || "Failed to save settings" });
   }
 });
 

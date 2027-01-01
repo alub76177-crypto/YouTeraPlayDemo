@@ -19,7 +19,7 @@
   </form>
 </main>
 <div id="dash" class="dash" hidden>
-  <header><div><h2>Admin dashboard</h2><small id="who"></small></div><div class="head-actions"><button id="cookiesBtn" type="button">Cookies</button><button id="logout">Logout</button></div></header>
+  <header><div><h2>Admin dashboard</h2><small id="who"></small></div><div class="head-actions"><button id="poolBtn" type="button">Cookies</button><button id="logout">Logout</button></div></header>
   <nav id="stats" class="stats">
     <button data-status="all" class="on"><b>0</b>All videos</button>
     <button data-status="active"><b>0</b>Active</button>
@@ -29,7 +29,7 @@
     <button id="reports" aria-pressed="false"><b>0</b>Reports</button>
   </nav>
   <div class="bar">
-    <input id="search" type="search" placeholder="Title, surl ya TeraBox link" aria-label="Search videos">
+    <input id="search" type="search" placeholder="Title, surl, or TeraBox link" aria-label="Search videos">
   </div>
   <p id="msg" class="msg" role="status"></p>
   <section id="list" class="list"></section>
@@ -41,72 +41,88 @@
     <button data-filter="permanent"><b>0</b>Permanent ban</button>
     <button data-filter="temporary"><b>0</b>Temporary ban</button>
   </nav>
-  <div class="bar"><input id="userSearch" type="search" placeholder="Username ya email" aria-label="Search users"></div>
+  <div class="bar"><input id="userSearch" type="search" placeholder="Username or email" aria-label="Search users"></div>
   <p id="umsg" class="msg" role="status"></p>
   <section id="userList" class="list"></section>
   <button id="userMore" hidden>Load more</button>
 </div>
-<div id="cookiesPage" class="dash" hidden>
-  <header><h2>TeraBox Cookies</h2><button id="cookiesBack" type="button">Back</button></header>
-  <nav id="cookiePoolTabs" class="stats">
+<div id="poolPage" class="dash" hidden>
+  <header><h2>TeraBox Cookies</h2><button id="poolBack" type="button">Back</button></header>
+  <nav id="poolTabs" class="stats">
     <button type="button" data-pool="premium" class="on"><b id="premAliveCount">0/0</b>Premium Cookies</button>
     <button type="button" data-pool="normal"><b id="normAliveCount">0/0</b>Normal Cookies</button>
   </nav>
-  <section class="cookie-settings-box">
-    <div class="cookie-settings-row">
-      <label for="cookieRoutingMode">Routing priority</label>
-      <select id="cookieRoutingMode">
-        <option value="premium_first">Premium first, Normal backup</option>
-        <option value="normal_first">Normal first, Premium backup</option>
-        <option value="premium_only">Premium only</option>
-        <option value="normal_only">Normal only</option>
-      </select>
+  <section class="pool-settings-box">
+    <div class="pool-settings-row">
+      <label for="routingPickBtn">Routing priority</label>
+      <button id="routingPickBtn" type="button" class="picker-btn">
+        <span id="routingPickLabel">Premium first, Normal backup</span>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
     </div>
-    <div class="cookie-settings-row">
-      <label for="cookieTestUrl">Health check Test URL (optional)</label>
-      <input id="cookieTestUrl" type="url" placeholder="Khali chhodein = auto public video se check">
+    <div class="pool-settings-row">
+      <label for="poolTestUrl">Health check Test URL (optional)</label>
+      <input id="poolTestUrl" type="url" placeholder="Leave blank to auto-check with a public video">
     </div>
-    <div class="cookie-settings-foot">
+    <div class="pool-settings-foot">
       <small id="envFallbackInfo"></small>
-      <button id="saveCookieSettings" type="button">Save settings</button>
+      <button id="savePoolSettings" type="button">Save settings</button>
     </div>
   </section>
-  <div class="cookie-toolbar">
-    <button id="addCookieBtn" type="button" class="primary">+ Add Cookie</button>
-    <button id="checkAllCookiesBtn" type="button">Check All</button>
-    <button id="refreshCookiesBtn" type="button">Refresh</button>
+  <div class="pool-toolbar">
+    <button id="addPoolBtn" type="button" class="primary">+ Add Cookie</button>
+    <button id="checkAllPoolBtn" type="button">Check All</button>
+    <button id="refreshPoolBtn" type="button">Refresh</button>
   </div>
-  <div id="cookieSummary" class="cookie-summary"></div>
+  <div id="poolSummary" class="pool-summary"></div>
   <p id="cmsg" class="msg" role="status"></p>
-  <section id="cookieList" class="list"></section>
+  <section id="poolList" class="list"></section>
 </div>
-<dialog id="cookieDialog" aria-labelledby="cookieDialogTitle">
-  <h3 id="cookieDialogTitle">Add Cookie</h3>
-  <form id="cookieForm" class="cookie-form">
-    <label for="cookiePoolSelect">Table</label>
-    <select id="cookiePoolSelect">
-      <option value="premium">Premium Cookies</option>
-      <option value="normal">Normal Cookies</option>
-    </select>
-    <label for="cookieLabelInput">Label / Account Name</label>
-    <input id="cookieLabelInput" type="text" maxlength="80" placeholder="e.g. Premium-1 ya Normal-1">
-    <label for="cookieValueInput">Cookie string</label>
-    <textarea id="cookieValueInput" rows="4" placeholder="browserid=...; ndus=...; csrfToken=...; lang=en"></textarea>
-    <small id="cookieValueHint" class="meta"></small>
+<dialog id="routingDialog" aria-labelledby="routingDialogTitle">
+  <h3 id="routingDialogTitle">Routing priority</h3>
+  <div id="routingOptions" class="option-list">
+    <button type="button" data-mode="premium_first">Premium first, Normal backup</button>
+    <button type="button" data-mode="normal_first">Normal first, Premium backup</button>
+    <button type="button" data-mode="premium_only">Premium only</button>
+    <button type="button" data-mode="normal_only">Normal only</button>
+  </div>
+  <button type="button" id="routingCancelBtn">Cancel</button>
+</dialog>
+<dialog id="poolDialog" aria-labelledby="poolDialogTitle">
+  <h3 id="poolDialogTitle">Add Cookie</h3>
+  <form id="poolForm" class="pool-form">
+    <label>Table</label>
+    <div id="poolTypePicker" class="seg-picker">
+      <button type="button" data-pool="premium" class="on">Premium Cookies</button>
+      <button type="button" data-pool="normal">Normal Cookies</button>
+    </div>
+    <label for="poolLabelInput">Label / Account Name</label>
+    <input id="poolLabelInput" type="text" maxlength="80" placeholder="e.g. Premium-1 or Normal-1">
+    <label for="poolValueInput">Cookie string</label>
+    <textarea id="poolValueInput" rows="4" placeholder="browserid=...; ndus=...; csrfToken=...; lang=en"></textarea>
+    <small id="poolValueHint" class="meta"></small>
     <div class="actions">
-      <button type="submit" id="cookieSaveBtn" class="primary">Save</button>
-      <button type="button" id="cookieCancelBtn">Cancel</button>
+      <button type="submit" id="poolSaveBtn" class="primary">Save</button>
+      <button type="button" id="poolCancelBtn">Cancel</button>
     </div>
   </form>
 </dialog>
+<dialog id="confirmDialog" aria-labelledby="confirmTitle">
+  <h3 id="confirmTitle">Confirm action</h3>
+  <p id="confirmText" class="dialog-text"></p>
+  <div class="actions">
+    <button type="button" id="confirmCancelBtn">Cancel</button>
+    <button type="button" id="confirmOkBtn" class="primary">Confirm</button>
+  </div>
+</dialog>
 <dialog id="banDialog" aria-labelledby="banTitle">
   <h3 id="banTitle"></h3>
-  <textarea id="banReason" rows="3" maxlength="300" placeholder="Ban kyu kiya? (user ko login par dikhega)" aria-label="Ban reason"></textarea>
+  <textarea id="banReason" rows="3" maxlength="300" placeholder="Reason for ban (shown to user on login)" aria-label="Ban reason"></textarea>
   <div id="hours" class="hours">
     <button value="12">12 hr</button><button value="24">24 hr</button>
     <button value="36">36 hr</button><button value="48">48 hr</button>
   </div>
-  <button id="banPermanent" class="danger">Permanent ban karein</button>
+  <button id="banPermanent" class="danger">Apply permanent ban</button>
   <button id="banCancel">Cancel</button>
 </dialog>
 <script src="/static/js/admin.js"></script>

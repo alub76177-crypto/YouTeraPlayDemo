@@ -28,10 +28,10 @@ function sanitizeCookie(raw) {
   if (/^cookie\s*:/i.test(c)) c = c.replace(/^cookie\s*:/i, "").trim();
   c = c.replace(/^["']|["']$/g, "").trim();
   c = c.replace(/;+\s*$/, "").trim();
-  if (!c) return { ok: false, value: "", error: "Cookie khali nahi ho sakti" };
-  if (c.length > 8000) return { ok: false, value: "", error: "Cookie bahut lambi hai" };
+  if (!c) return { ok: false, value: "", error: "Cookie cannot be empty" };
+  if (c.length > 8000) return { ok: false, value: "", error: "Cookie string is too long" };
   if (!/(?:^|;\s*)ndus=[^;\s]+/i.test(c)) {
-    return { ok: false, value: "", error: "Valid TeraBox cookie me ndus=... hona zaroori hai" };
+    return { ok: false, value: "", error: "Valid TeraBox cookie must include ndus=..." };
   }
   return { ok: true, value: c, error: "" };
 }
@@ -110,7 +110,7 @@ async function updateSettings({ routing_mode, test_share_url }) {
   if (!ROUTING_MODES.has(mode)) throw new Error("Invalid routing mode");
   let testUrl = test_share_url !== undefined ? String(test_share_url || "").trim().slice(0, 500) : cur.test_share_url;
   if (testUrl && !validShareUrl(testUrl)) {
-    throw new Error("Test URL valid TeraBox share link hona chahiye (ya khali chhod dein)");
+    throw new Error("Test URL must be a valid TeraBox share link (or leave blank)");
   }
   await pool.query(
     "INSERT INTO cookie_settings (id, routing_mode, test_share_url, updated_at) VALUES (1, $1, $2, NOW()) " +
@@ -209,7 +209,7 @@ async function updateCookie(poolName, id, { label, cookie, enabled }) {
     "UPDATE " + tbl + " SET " + sets.join(", ") + " WHERE id = " + idParam + " RETURNING *"
     , params
   );
-  if (!rows.length) throw new Error("Cookie nahi mili");
+  if (!rows.length) throw new Error("Cookie not found");
   return presentRow(poolName, rows[0]);
 }
 
@@ -219,7 +219,7 @@ async function deleteCookie(poolName, id) {
   const numId = Number(id);
   if (!Number.isInteger(numId) || numId < 1) throw new Error("Invalid cookie ID");
   const { rowCount } = await pool.query("DELETE FROM " + tbl + " WHERE id = $1", [numId]);
-  if (!rowCount) throw new Error("Cookie nahi mili");
+  if (!rowCount) throw new Error("Cookie not found");
   return true;
 }
 
@@ -336,7 +336,7 @@ async function withCookieFailover(taskFn, opts = {}) {
       continue;
     }
 
-    // User ke link/password ka error hai, cookie ki galti nahi
+    // Link or password error from user input, not a cookie failure
     await markUsed(cand);
     return res;
   }
@@ -405,7 +405,7 @@ async function checkCookies(poolName = "all", id = null) {
     const numId = Number(id);
     if (!Number.isInteger(numId) || numId < 1) throw new Error("Invalid cookie ID");
     const { rows } = await pool.query("SELECT * FROM " + tbl + " WHERE id = $1", [numId]);
-    if (!rows.length) throw new Error("Cookie nahi mili");
+    if (!rows.length) throw new Error("Cookie not found");
     targets.push({ poolName, row: rows[0] });
   } else {
     const list = poolName === "all" ? ["premium", "normal"] : [poolName];

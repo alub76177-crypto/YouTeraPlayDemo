@@ -19,7 +19,7 @@ function classifyTeraboxFailure(httpStatus, errno) {
 }
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
-  // Ye timeout headers aur body, dono par lagta hai
+  // Timeout applies to both response headers and body
   return fetch(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
 }
 
@@ -292,7 +292,7 @@ async function resolveShare(shareUrl, cookie, nameFilter = null, fsId = null, pw
 
 async function probeCookieHealth(cookie, testShareUrl = "") {
   if (!/(?:^|;\s*)ndus=[^;\s]+/i.test(String(cookie || ""))) {
-    return { status: "dead", errno: "MISSING_NDUS", error: "Cookie me ndus missing hai" };
+    return { status: "dead", errno: "MISSING_NDUS", error: "Cookie is missing ndus" };
   }
 
   if (testShareUrl) {
@@ -357,10 +357,10 @@ async function probeCookieHealth(cookie, testShareUrl = "") {
 
     if (sawAuth) return { status: "dead", errno: lastErrno, error: lastError };
     if (sawCooldown) return { status: "cooldown", errno: lastErrno, error: lastError };
-    return { status: "dead", errno: lastErrno || "NO_FULL_STREAM", error: lastError || "Cookie stream nahi chala pa rahi" };
+    return { status: "dead", errno: lastErrno || "NO_FULL_STREAM", error: lastError || "Cookie failed to fetch a playable stream" };
   }
 
-  // Fallback jab DB me koi public video ya test URL na ho
+  // Fallback when no public video or test URL is configured
   const domains = Array.isArray(DM_DOMAINS) && DM_DOMAINS.length
     ? DM_DOMAINS
     : ["dm.terabox.app", "www.terabox.com"];
@@ -385,7 +385,7 @@ async function probeCookieHealth(cookie, testShareUrl = "") {
     if (r.error) lastErr = r.error;
     if (r.json && r.json.errno !== undefined) lastErrno = String(r.json.errno);
   }
-  return { status: "unknown", errno: lastErrno, error: lastErr + " (Settings me Test URL dalein)" };
+  return { status: "unknown", errno: lastErrno, error: lastErr + " (Set a Test URL in Settings)" };
 }
 
 module.exports = {

@@ -12,6 +12,43 @@
     return n;
   };
 
+  function closeAllDialogs() {
+    for (const id of ["banDialog", "poolDialog", "routingDialog", "confirmDialog"]) {
+      const d = $(id);
+      if (d && d.open) d.close();
+    }
+  }
+
+  function askConfirm({ title, text, confirmText = "Confirm", danger = false }) {
+    return new Promise((resolve) => {
+      const dlg = $("confirmDialog");
+      const okBtn = $("confirmOkBtn");
+      const cancelBtn = $("confirmCancelBtn");
+      $("confirmTitle").textContent = title;
+      $("confirmText").textContent = text;
+      okBtn.textContent = confirmText;
+      okBtn.className = danger ? "danger" : "primary";
+
+      let settled = false;
+      const done = (val) => {
+        if (settled) return;
+        settled = true;
+        okBtn.onclick = null;
+        cancelBtn.onclick = null;
+        dlg.oncancel = null;
+        dlg.onclose = null;
+        if (dlg.open) dlg.close();
+        resolve(val);
+      };
+
+      okBtn.onclick = () => done(true);
+      cancelBtn.onclick = () => done(false);
+      dlg.oncancel = (e) => { e.preventDefault(); done(false); };
+      dlg.onclose = () => done(false);
+      dlg.showModal();
+    });
+  }
+
   function showLogin(message = "") {
     token = "";
     seq++;
@@ -19,10 +56,9 @@
     $("dash").hidden = true;
     $("usersPage").hidden = true;
     $("userList").replaceChildren();
-    $("cookiesPage").hidden = true;
-    $("cookieList").replaceChildren();
-    $("cookieDialog").close();
-    $("banDialog").close();
+    $("poolPage").hidden = true;
+    $("poolList").replaceChildren();
+    closeAllDialogs();
     $("login").hidden = false;
     $("list").replaceChildren();
     $("loginError").textContent = message;
@@ -34,8 +70,8 @@
     if (body) headers["Content-Type"] = "application/json";
     const r = await fetch("/api/admin/" + path, { method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body) });
     const data = await r.json().catch(() => ({}));
-    if (r.status === 401 && path !== "login") showLogin("Session khatam ho gaya. Dobara login karein.");
-    if (!r.ok) throw new Error(data.error || "Request fail ho gayi");
+    if (r.status === 401 && path !== "login") showLogin("Session expired. Please log in again.");
+    if (!r.ok) throw new Error(data.error || "Request failed");
     return data;
   }
 
@@ -56,12 +92,20 @@
       const b = el("button", cls, text);
       b.type = "button";
       b.onclick = async () => {
-        if (type === "full" && !confirm("Full block karein? Home page par bhi play nahi hoga.")) return;
+        if (type === "full") {
+          const ok = await askConfirm({
+            title: "Apply full block?",
+            text: "This video will not play on the home page either.",
+            confirmText: "Full block",
+            danger: true
+          });
+          if (!ok) return;
+        }
         b.disabled = true;
         try {
           await api(action, { surl, type });
           await load();
-          $("msg").textContent = type ? LABEL[type] + " ho gaya" : "Unblock ho gaya";
+          $("msg").textContent = type ? LABEL[type] + " applied" : "Unblocked successfully";
         } catch (e) {
           $("msg").textContent = e.message;
           b.disabled = false;
@@ -75,19 +119,25 @@
     return box;
   }
 
-  // Report card: kisne report ki + Dismiss button
+  // Report card: reporter details and Dismiss button
   function reportItem(r) {
     const state = r.is_blocked ? "full" : r.is_hidden ? "normal" : "active";
     const card = item(r, state, `${r.reports} report(s)`);
     const list = el("div", "reporters");
     for (const u of r.reporters) {
-      const who = u.id ? `User ID: ${u.id} (${u.username})\n${u.email}` : "Purani report (bina login)";
+      const who = u.id ? `User ID: ${u.id} (${u.username})\n${u.email}` : "Legacy report (guest)";
       list.append(el("p", "", `${who}\n${u.reason || "No reason"}\n${new Date(u.at).toLocaleString("en-IN")}`));
     }
     const dismiss = el("button", "", "Dismiss");
     dismiss.type = "button";
     dismiss.onclick = async () => {
-      if (!confirm("Is video ki saari reports delete karein?")) return;
+      const ok = await askConfirm({
+        title: "Dismiss reports?",
+        text: "Delete all reports for this video?",
+        confirmText: "Dismiss",
+        danger: true
+      });
+      if (!ok) return;
       dismiss.disabled = true;
       try {
         await api("reports/dismiss", { surl: r.surl });
@@ -136,15 +186,15 @@
       else $("list").replaceChildren(...cards);
       offset += cards.length;
       $("more").hidden = reports || !data.has_more;
-      $("msg").textContent = $("list").children.length ? "" : reports ? "Koi report nahi hai." : "Koi video nahi mila.";
+      $("msg").textContent = $("list").children.length ? "" : reports ? "No reports found." : "No videos found.";
       if (data.counts) {
         for (const b of $("stats").children) b.querySelector("b").textContent = data.counts[b.dataset.status || b.id];
       }
-      // Link jo abhi site par nahi aaya, use pehle se block karne ka option
+      // Option to pre-block a link that has not been indexed yet
       if (!reports && !cards.length && !more && status === "all" && /^https?:\/\//i.test(q)) {
         const card = el("article", "item");
         const info = el("div");
-        info.append(el("h3", "", "Is link ko pehle se block karein"), el("p", "meta", q));
+        info.append(el("h3", "", "Pre-block this link"), el("p", "meta", q));
         card.append(el("div", "thumb"), info, actions(q, "active"));
         $("list").append(card);
       }
@@ -196,7 +246,7 @@
 
   function openBan(u, permanent) {
     banId = u.id;
-    $("banTitle").textContent = u.username + (permanent ? " ko permanent ban karein?" : " ko kitni der ke liye ban karein?");
+    $("banTitle").textContent = u.username + (permanent ? " — apply permanent ban?" : " — select temporary ban duration:");
     $("banReason").value = "";
     $("hours").hidden = permanent;
     $("banPermanent").hidden = !permanent;
@@ -212,15 +262,19 @@
   function route() {
     if (!token) return;
     const users = location.hash === "#users";
-    const cookies = location.hash === "#cookies";
-    $("dash").hidden = users || cookies;
+    const pools = location.hash === "#pools" || location.hash === "#cookies";
+    $("dash").hidden = users || pools;
     $("usersPage").hidden = !users;
-    $("cookiesPage").hidden = !cookies;
-    $("banDialog").close();
-    $("cookieDialog").close();
-    if (users) loadUsers();
-    else if (cookies) loadCookies();
+    $("poolPage").hidden = !pools;
+    closeAllDialogs();
+    if (users) loadPoolsOrUsers("users");
+    else if (pools) loadPoolsOrUsers("pools");
     else load();
+  }
+
+  function loadPoolsOrUsers(target) {
+    if (target === "users") loadUsers();
+    else loadPools();
   }
 
   async function userAction(action, body, done) {
@@ -237,7 +291,7 @@
     const card = el("article", "item user");
     const state = u.permanent ? "full" : u.until ? "normal" : "active";
     const label = u.permanent ? "Permanent ban" : u.until
-      ? "Ban hai " + new Date(u.until).toLocaleString("en-IN") + " tak" : "Active";
+      ? "Banned until " + new Date(u.until).toLocaleString("en-IN") : "Active";
     const box = el("div", "actions");
     const add = (text, cls, fn) => {
       const b = el("button", cls, text);
@@ -250,7 +304,7 @@
     if (state === "active") {
       add("Temporary ban", "", () => openBan(u, false));
     } else {
-      add("Unban", "primary", () => userAction("unban", { id: u.id }, "Unban ho gaya"));
+      add("Unban", "primary", () => userAction("unban", { id: u.id }, "User unbanned"));
     }
     card.append(el("h3", "", u.username), el("p", "meta", u.email), el("span", "badge " + state, label));
     if (u.reason) card.append(el("p", "meta", "Reason: " + u.reason));
@@ -271,7 +325,7 @@
       else $("userList").replaceChildren(...cards);
       uOffset += cards.length;
       $("userMore").hidden = !data.has_more;
-      $("umsg").textContent = $("userList").children.length ? "" : "Koi user nahi mila.";
+      $("umsg").textContent = $("userList").children.length ? "" : "No users found.";
       for (const b of $("banStats").children) b.querySelector("b").textContent = data.counts[b.dataset.filter];
     } catch (e) {
       if (mine === uSeq) $("umsg").textContent = e.message;
@@ -284,7 +338,7 @@
   $("banStats").onclick = (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    filter = filter === b.dataset.filter ? "all" : b.dataset.filter; // dobara tap = sab users
+    filter = filter === b.dataset.filter ? "all" : b.dataset.filter; // toggle off to show all users
     for (const x of $("banStats").children) x.classList.toggle("on", x.dataset.filter === filter);
     loadUsers();
   };
@@ -297,48 +351,67 @@
   $("hours").onclick = (e) => {
     const b = e.target.closest("button");
     if (!b) return;
-    ban({ type: "temporary", hours: Number(b.value) }, b.value + " hr ke liye ban ho gaya");
+    ban({ type: "temporary", hours: Number(b.value) }, "User banned for " + b.value + " hours");
   };
-  $("banPermanent").onclick = () => ban({ type: "permanent" }, "Permanent ban ho gaya");
+  $("banPermanent").onclick = () => ban({ type: "permanent" }, "User permanently banned");
 
-  // ---- TeraBox Cookies page (#cookies) ----
-  let activeCookiePool = "premium";
-  let cookieData = null;
-  let editCookie = null;
-  const COOKIE_STATUS_LABEL = { alive: "ALIVE", cooldown: "COOLDOWN", dead: "DEAD", unknown: "UNCHECKED", disabled: "DISABLED" };
+  // ---- TeraBox Cookies page (#pools) ----
+  let activePool = "premium";
+  let poolData = null;
+  let editItem = null;
+  let dialogPool = "premium";
+  let selectedRoutingMode = "premium_first";
+  const POOL_STATUS_LABEL = { alive: "ALIVE", cooldown: "COOLDOWN", dead: "DEAD", unknown: "UNCHECKED", disabled: "DISABLED" };
+  const ROUTING_LABELS = {
+    premium_first: "Premium first, Normal backup",
+    normal_first: "Normal first, Premium backup",
+    premium_only: "Premium only",
+    normal_only: "Normal only"
+  };
 
-  function fmtCookieTime(iso) {
+  function fmtTime(iso) {
     if (!iso) return "-";
     const d = new Date(iso);
     return Number.isNaN(d.getTime()) ? "-" : d.toLocaleString("en-IN");
   }
 
-  function openCookieDialog(item) {
-    editCookie = item || null;
-    $("cookieDialogTitle").textContent = item ? "Change / Edit Cookie" : "Add Cookie";
-    $("cookiePoolSelect").value = item ? item.pool : activeCookiePool;
-    $("cookiePoolSelect").disabled = Boolean(item);
-    $("cookieLabelInput").value = item ? item.label : "";
-    $("cookieValueInput").value = "";
-    $("cookieValueInput").required = !item;
-    $("cookieValueHint").textContent = item
-      ? "Current: " + item.preview + " (Nayi cookie paste karein, ya sirf label badalne ke liye khali chhodein)"
-      : "Poori cookie string paste karein (ndus=... hona zaroori hai)";
-    $("cookieDialog").showModal();
+  function syncRoutingLabel() {
+    $("routingPickLabel").textContent = ROUTING_LABELS[selectedRoutingMode] || ROUTING_LABELS.premium_first;
   }
 
-  function renderCookieCard(c) {
-    const card = el("article", "item cookie-card");
-    const top = el("div", "cookie-card-top");
-    top.append(el("h3", "", c.label), el("span", "badge " + c.status, COOKIE_STATUS_LABEL[c.status] || c.status));
+  function syncDialogPoolPicker(locked) {
+    for (const b of $("poolTypePicker").children) {
+      b.classList.toggle("on", b.dataset.pool === dialogPool);
+      b.disabled = Boolean(locked);
+    }
+  }
+
+  function openPoolDialog(item) {
+    editItem = item || null;
+    dialogPool = item ? item.pool : activePool;
+    $("poolDialogTitle").textContent = item ? "Change / Edit Cookie" : "Add Cookie";
+    syncDialogPoolPicker(Boolean(item));
+    $("poolLabelInput").value = item ? item.label : "";
+    $("poolValueInput").value = "";
+    $("poolValueInput").required = !item;
+    $("poolValueHint").textContent = item
+      ? "Current: " + item.preview + " (Paste a new cookie, or leave blank to update label only)"
+      : "Paste the full cookie string (must include ndus=...)";
+    $("poolDialog").showModal();
+  }
+
+  function renderPoolCard(c) {
+    const card = el("article", "item pool-card");
+    const top = el("div", "pool-card-top");
+    top.append(el("h3", "", c.label), el("span", "badge " + c.status, POOL_STATUS_LABEL[c.status] || c.status));
 
     const keyStr = c.keys && c.keys.length ? " | Keys: " + c.keys.join(", ") : "";
     const meta1 = el("p", "meta", c.preview + keyStr);
-    const meta2 = el("p", "meta", "Fails: " + c.fail_count + " | Last OK: " + fmtCookieTime(c.last_ok_at) + " | Checked: " + fmtCookieTime(c.last_checked_at));
+    const meta2 = el("p", "meta", "Fails: " + c.fail_count + " | Last OK: " + fmtTime(c.last_ok_at) + " | Checked: " + fmtTime(c.last_checked_at));
     card.append(top, meta1, meta2);
 
     if (c.cooldown_until) {
-      card.append(el("p", "meta", "Cooldown till: " + fmtCookieTime(c.cooldown_until)));
+      card.append(el("p", "meta", "Cooldown till: " + fmtTime(c.cooldown_until)));
     }
     if (c.last_error || c.last_errno) {
       const errLine = [c.last_errno ? "errno: " + c.last_errno : "", c.last_error].filter(Boolean).join(" — ");
@@ -357,27 +430,27 @@
     addBtn("Check", "", async (ev) => {
       const b = ev.currentTarget;
       b.disabled = true;
-      $("cmsg").textContent = c.label + " check ho rahi hai...";
+      $("cmsg").textContent = "Checking " + c.label + "...";
       try {
         const res = await api("cookies/check", { pool: c.pool, id: c.id });
-        cookieData = res;
-        renderCookies();
+        poolData = res;
+        renderPools();
         const updated = res.checked && res.checked[0];
-        $("cmsg").textContent = updated ? updated.label + " -> " + (COOKIE_STATUS_LABEL[updated.status] || updated.status) : "Check complete";
+        $("cmsg").textContent = updated ? updated.label + " -> " + (POOL_STATUS_LABEL[updated.status] || updated.status) : "Check complete";
       } catch (e) {
         $("cmsg").textContent = e.message;
         b.disabled = false;
       }
     });
 
-    addBtn("Change / Edit", "", () => openCookieDialog(c));
+    addBtn("Change / Edit", "", () => openPoolDialog(c));
 
     addBtn(c.enabled ? "Disable" : "Enable", c.enabled ? "" : "primary", async (ev) => {
       const b = ev.currentTarget;
       b.disabled = true;
       try {
         await api("cookies/update", { pool: c.pool, id: c.id, enabled: !c.enabled });
-        await loadCookies(c.enabled ? "Cookie disable ho gayi" : "Cookie enable ho gayi");
+        await loadPools(c.enabled ? "Cookie disabled" : "Cookie enabled");
       } catch (e) {
         $("cmsg").textContent = e.message;
         b.disabled = false;
@@ -385,12 +458,18 @@
     });
 
     addBtn("Delete", "danger", async (ev) => {
-      if (!confirm(c.label + " ko permanently delete karein?")) return;
+      const ok = await askConfirm({
+        title: "Delete cookie?",
+        text: "Permanently delete " + c.label + "?",
+        confirmText: "Delete",
+        danger: true
+      });
+      if (!ok) return;
       const b = ev.currentTarget;
       b.disabled = true;
       try {
         await api("cookies/delete", { pool: c.pool, id: c.id });
-        await loadCookies("Cookie delete ho gayi");
+        await loadPools("Cookie deleted");
       } catch (e) {
         $("cmsg").textContent = e.message;
         b.disabled = false;
@@ -401,108 +480,128 @@
     return card;
   }
 
-  function renderCookies() {
-    if (!cookieData) return;
-    const ps = cookieData.summary.premium;
-    const ns = cookieData.summary.normal;
+  function renderPools() {
+    if (!poolData) return;
+    const ps = poolData.summary.premium;
+    const ns = poolData.summary.normal;
     $("premAliveCount").textContent = ps.alive + "/" + ps.total;
     $("normAliveCount").textContent = ns.alive + "/" + ns.total;
-    for (const b of $("cookiePoolTabs").children) {
-      b.classList.toggle("on", b.dataset.pool === activeCookiePool);
+    for (const b of $("poolTabs").children) {
+      b.classList.toggle("on", b.dataset.pool === activePool);
     }
-    $("cookieRoutingMode").value = cookieData.settings.routing_mode || "premium_first";
-    $("cookieTestUrl").value = cookieData.settings.test_share_url || "";
-    $("envFallbackInfo").textContent = cookieData.envFallback && cookieData.envFallback.configured
-      ? ".env fallback: Ready (" + cookieData.envFallback.preview + ")"
+    selectedRoutingMode = poolData.settings.routing_mode || "premium_first";
+    syncRoutingLabel();
+    $("poolTestUrl").value = poolData.settings.test_share_url || "";
+    $("envFallbackInfo").textContent = poolData.envFallback && poolData.envFallback.configured
+      ? ".env fallback: Ready (" + poolData.envFallback.preview + ")"
       : ".env fallback: Not set";
 
-    const curSummary = activeCookiePool === "premium" ? ps : ns;
+    const curSummary = activePool === "premium" ? ps : ns;
     const pills = [
-      el("span", "cookie-pill ok", "Alive: " + curSummary.alive),
-      el("span", "cookie-pill warn", "Cooldown: " + curSummary.cooldown),
-      el("span", "cookie-pill bad", "Dead: " + curSummary.dead),
-      el("span", "cookie-pill", "Unchecked: " + curSummary.unknown),
-      el("span", "cookie-pill", "Disabled: " + curSummary.disabled)
+      el("span", "pool-pill ok", "Alive: " + curSummary.alive),
+      el("span", "pool-pill warn", "Cooldown: " + curSummary.cooldown),
+      el("span", "pool-pill bad", "Dead: " + curSummary.dead),
+      el("span", "pool-pill", "Unchecked: " + curSummary.unknown),
+      el("span", "pool-pill", "Disabled: " + curSummary.disabled)
     ];
-    $("cookieSummary").replaceChildren(...pills);
+    $("poolSummary").replaceChildren(...pills);
 
-    const items = cookieData[activeCookiePool] || [];
-    $("cookieList").replaceChildren(...items.map(renderCookieCard));
+    const items = poolData[activePool] || [];
+    $("poolList").replaceChildren(...items.map(renderPoolCard));
     if (!items.length) {
-      $("cmsg").textContent = (activeCookiePool === "premium" ? "Premium" : "Normal") + " table me abhi koi cookie nahi hai.";
+      $("cmsg").textContent = (activePool === "premium" ? "Premium" : "Normal") + " pool has no cookies yet.";
     }
   }
 
-  async function loadCookies(doneMsg = "") {
+  async function loadPools(doneMsg = "") {
     $("cmsg").textContent = "Loading...";
     try {
-      cookieData = await api("cookies");
+      poolData = await api("cookies");
       $("cmsg").textContent = doneMsg;
-      renderCookies();
+      renderPools();
     } catch (e) {
       $("cmsg").textContent = e.message;
     }
   }
 
-  $("cookiesBtn").onclick = () => { location.hash = "cookies"; };
-  $("cookiesBack").onclick = () => { location.hash = ""; };
-  $("cookiePoolTabs").onclick = (e) => {
+  $("poolBtn").onclick = () => { location.hash = "pools"; };
+  $("poolBack").onclick = () => { location.hash = ""; };
+  $("poolTabs").onclick = (e) => {
     const b = e.target.closest("button");
     if (!b || !b.dataset.pool) return;
-    activeCookiePool = b.dataset.pool;
+    activePool = b.dataset.pool;
     $("cmsg").textContent = "";
-    renderCookies();
+    renderPools();
   };
-  $("addCookieBtn").onclick = () => openCookieDialog(null);
-  $("cookieCancelBtn").onclick = () => $("cookieDialog").close();
-  $("refreshCookiesBtn").onclick = () => loadCookies("Refreshed");
-  $("saveCookieSettings").onclick = async () => {
-    $("saveCookieSettings").disabled = true;
+  $("routingPickBtn").onclick = () => {
+    for (const b of $("routingOptions").children) {
+      b.classList.toggle("on", b.dataset.mode === selectedRoutingMode);
+    }
+    $("routingDialog").showModal();
+  };
+  $("routingOptions").onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b || !b.dataset.mode) return;
+    selectedRoutingMode = b.dataset.mode;
+    syncRoutingLabel();
+    $("routingDialog").close();
+  };
+  $("routingCancelBtn").onclick = () => $("routingDialog").close();
+  $("poolTypePicker").onclick = (e) => {
+    const b = e.target.closest("button");
+    if (!b || b.disabled || !b.dataset.pool) return;
+    dialogPool = b.dataset.pool;
+    syncDialogPoolPicker(false);
+  };
+  $("addPoolBtn").onclick = () => openPoolDialog(null);
+  $("poolCancelBtn").onclick = () => $("poolDialog").close();
+  $("refreshPoolBtn").onclick = () => loadPools("Refreshed");
+  $("savePoolSettings").onclick = async () => {
+    $("savePoolSettings").disabled = true;
     try {
       await api("cookies/settings", {
-        routing_mode: $("cookieRoutingMode").value,
-        test_share_url: $("cookieTestUrl").value.trim()
+        routing_mode: selectedRoutingMode,
+        test_share_url: $("poolTestUrl").value.trim()
       });
-      await loadCookies("Settings save ho gayi");
+      await loadPools("Settings saved");
     } catch (e) {
       $("cmsg").textContent = e.message;
     }
-    $("saveCookieSettings").disabled = false;
+    $("savePoolSettings").disabled = false;
   };
-  $("checkAllCookiesBtn").onclick = async () => {
-    $("checkAllCookiesBtn").disabled = true;
-    $("cmsg").textContent = "Saari " + activeCookiePool + " cookies check ho rahi hain...";
+  $("checkAllPoolBtn").onclick = async () => {
+    $("checkAllPoolBtn").disabled = true;
+    $("cmsg").textContent = "Checking all " + activePool + " cookies...";
     try {
-      const res = await api("cookies/check", { pool: activeCookiePool });
-      cookieData = res;
-      renderCookies();
+      const res = await api("cookies/check", { pool: activePool });
+      poolData = res;
+      renderPools();
       $("cmsg").textContent = "Check complete (" + (res.checked ? res.checked.length : 0) + " tested)";
     } catch (e) {
       $("cmsg").textContent = e.message;
     }
-    $("checkAllCookiesBtn").disabled = false;
+    $("checkAllPoolBtn").disabled = false;
   };
-  $("cookieForm").onsubmit = async (e) => {
+  $("poolForm").onsubmit = async (e) => {
     e.preventDefault();
-    $("cookieSaveBtn").disabled = true;
+    $("poolSaveBtn").disabled = true;
     try {
-      const poolName = $("cookiePoolSelect").value;
-      const label = $("cookieLabelInput").value.trim();
-      const cookie = $("cookieValueInput").value.trim();
-      if (editCookie) {
-        await api("cookies/update", { pool: editCookie.pool, id: editCookie.id, label, ...(cookie ? { cookie } : {}) });
-        $("cookieDialog").close();
-        await loadCookies("Cookie update ho gayi");
+      const label = $("poolLabelInput").value.trim();
+      const cookie = $("poolValueInput").value.trim();
+      if (editItem) {
+        await api("cookies/update", { pool: editItem.pool, id: editItem.id, label, ...(cookie ? { cookie } : {}) });
+        $("poolDialog").close();
+        await loadPools("Cookie updated");
       } else {
-        await api("cookies/add", { pool: poolName, label, cookie });
-        activeCookiePool = poolName;
-        $("cookieDialog").close();
-        await loadCookies("Cookie add ho gayi");
+        await api("cookies/add", { pool: dialogPool, label, cookie });
+        activePool = dialogPool;
+        $("poolDialog").close();
+        await loadPools("Cookie added");
       }
     } catch (err) {
       $("cmsg").textContent = err.message;
     }
-    $("cookieSaveBtn").disabled = false;
+    $("poolSaveBtn").disabled = false;
   };
 
   if (token) showDash();

@@ -2,7 +2,7 @@ const crypto = require("crypto");
 const { pool } = require("../db/pool");
 const { safeEqual } = require("../utils/auth");
 
-// Admin login user login se bilkul alag hai: credentials sirf .env me, DB me nahi.
+// Admin login is separate from user login: credentials are stored only in .env, not in the DB.
 const SESSION_HOURS = 2;
 
 const scryptAsync = (pw, salt) =>
@@ -15,7 +15,7 @@ function adminConfig() {
   return { username, passwordHash };
 }
 
-// DB me token nahi, uska HMAC save hota hai. Username/password badalte hi purane token band.
+// Store the token HMAC in the DB rather than the raw token. Changing credentials invalidates old tokens.
 const hashToken = (token, cfg) =>
   crypto.createHmac("sha256", `${cfg.username}|${cfg.passwordHash}`).update(token).digest("hex");
 
@@ -36,7 +36,7 @@ async function createAdminSession(username, password) {
   return { token, expires_in_seconds: SESSION_HOURS * 3600 };
 }
 
-// Har admin request par: token format + DB session + expiry check
+// Validate token format, active DB session, and expiry on every admin request
 async function requireAdmin(req, res, next) {
   res.set("Cache-Control", "no-store");
   const cfg = adminConfig();
