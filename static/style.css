@@ -510,3 +510,16 @@ body.light-theme .drawer-item.reward-silver-item:hover {
 * { -webkit-tap-highlight-color: transparent !important; }
 button, .drawer-item { -webkit-user-select: none; user-select: none; }
 button:focus:not(:focus-visible), [onclick]:focus:not(:focus-visible) { outline: none; }
+
+/* Prevent Login/Signup button flash before auth.js initializes */
+body.ytp-has-auth .auth-cta-btn { display: none; }
+body.ytp-has-auth .user-avatar-wrap { display: flex; }
+
+/* Prevent drawer button tap flash and dark html bleed in light theme */
+html.light-theme { --bg: #f6f5fa; background: #f6f5fa; }
+.more-btn,
+.drawer-close,
+.drawer-item,
+.topbar-search-btn {
+    -webkit-tap-highlight-color: transparent;
+}

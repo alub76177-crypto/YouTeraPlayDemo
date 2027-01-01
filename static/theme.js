@@ -3,7 +3,10 @@
 
   function applyTheme(mode) {
     const isLight = mode === "light";
+    document.documentElement.classList.toggle("light-theme", isLight);
     document.body.classList.toggle("light-theme", isLight);
+    const dimEl = document.getElementById("ytpDrawerDim");
+    if (dimEl) dimEl.style.background = isLight ? "rgba(15,23,42,.32)" : "rgba(0,0,0,.55)";
 
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
@@ -42,27 +45,40 @@
     if (old) old.style.setProperty("display", "none", "important");
 
     var dim = document.createElement("div");
-    dim.style.cssText = "position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.65);" +
-        "z-index:1000;display:none;touch-action:none;";
+    dim.id = "ytpDrawerDim";
+    var isLightInit = document.body.classList.contains("light-theme");
+    dim.style.cssText = "position:fixed;top:0;left:0;width:100%;height:100%;background:" +
+        (isLightInit ? "rgba(15,23,42,.32)" : "rgba(0,0,0,.55)") +
+        ";z-index:1000;opacity:0;visibility:hidden;pointer-events:none;" +
+        "transition:opacity 0.22s ease,visibility 0.22s ease;touch-action:none;";
     document.body.appendChild(dim);
     drawer.style.overflowY = "auto";
     drawer.style.overscrollBehavior = "contain";
 
-    var locked = false, scrollY = 0;
+    var locked = false, fixedBody = false, scrollY = 0;
     function sync() {
         var open = drawer.classList.contains("open");
         if (open === locked) return;
         locked = open;
-        dim.style.display = open ? "block" : "none";
+        var isLightNow = document.body.classList.contains("light-theme");
+        dim.style.background = isLightNow ? "rgba(15,23,42,.32)" : "rgba(0,0,0,.55)";
+        dim.style.opacity = open ? "1" : "0";
+        dim.style.visibility = open ? "visible" : "hidden";
+        dim.style.pointerEvents = open ? "auto" : "none";
         var b = document.body.style, h = document.documentElement.style;
         if (open) {
-            scrollY = window.pageYOffset;
-            b.position = "fixed";
-            b.top = -scrollY + "px";
-            b.left = "0";
-            b.width = "100%";
-            h.overflow = "hidden";
-        } else {
+            var bodyOverflow = window.getComputedStyle(document.body).overflowY;
+            if (bodyOverflow !== "hidden") {
+                scrollY = window.pageYOffset;
+                b.position = "fixed";
+                b.top = -scrollY + "px";
+                b.left = "0";
+                b.width = "100%";
+                h.overflow = "hidden";
+                fixedBody = true;
+            }
+        } else if (fixedBody) {
+            fixedBody = false;
             b.position = b.top = b.left = b.width = "";
             h.overflow = "";
             h.scrollBehavior = "auto";
