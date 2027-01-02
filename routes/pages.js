@@ -62,6 +62,19 @@ router.get("/favicon.ico", (req, res) => {
   res.sendFile(path.join(staticDir, "logo.png"));
 });
 
+router.get("/robots.txt", (req, res) => {
+  res.type("text/plain");
+  res.send(
+    "User-agent: *\n" +
+    "Disallow: /admin\n" +
+    "Disallow: /api/\n" +
+    "Disallow: /fast_stream\n" +
+    "Disallow: /files\n" +
+    "Disallow: /create\n" +
+    "Disallow: /health\n"
+  );
+});
+
 router.get("/health", async (req, res) => {
   try {
     await pool.query("SELECT 1");

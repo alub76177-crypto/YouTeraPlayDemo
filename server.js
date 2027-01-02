@@ -43,11 +43,11 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use("/static", express.static(path.join(__dirname, "static")));
+app.use("/static", express.static(path.join(__dirname, "static"), { index: false }));
 
 // ---- Rate limits ----
 app.use(rateLimit({ windowMs: 60_000, max: 300 })); // har IP: 300 req/min
-const authMsg = "Bahut zyada attempts. Thodi der baad try karein.";
+const authMsg = "Too many attempts. Please try again later.";
 app.post("/api/auth/login", rateLimit({ windowMs: 15 * 60_000, max: 20, message: authMsg }));
 app.post("/api/auth/signup", rateLimit({ windowMs: 60 * 60_000, max: 10, message: authMsg }));
 app.use("/create", rateLimit({ windowMs: 60_000, max: 20 }));
@@ -76,7 +76,22 @@ app.use("/", bookmarkRoutes);
 app.use("/", adsRoutes);
 app.use("/", streamRoutes);
 
-// Generic error handler (stack trace / internal details client ko nahi jaate)
+// 404 catch-all: custom HTML page for browsers, clean JSON for API/static/non-HTML requests
+app.use((req, res) => {
+  res.status(404);
+  const accept = String(req.headers.accept || "");
+  const wantsHtml =
+    req.method === "GET" &&
+    !req.path.startsWith("/api/") &&
+    !req.path.startsWith("/static/") &&
+    accept.includes("text/html");
+  if (wantsHtml) {
+    return res.sendFile(path.join(__dirname, "static", "404.html"));
+  }
+  return res.json({ ok: false, error: "Not found" });
+});
+
+// Generic error handler (never exposes stack traces or internal details to clients)
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   const status = err && (err.status || err.statusCode) >= 400 && (err.status || err.statusCode) < 500
